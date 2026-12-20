@@ -25,8 +25,6 @@ struct SupportFooterView: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(L("Hardware Control бесплатен и открыт", "Hardware Control is free and open"))
-            Text("·")
             Button {
                 NSWorkspace.shared.open(SupportConfig.githubURL)
             } label: {
@@ -117,20 +115,7 @@ final class SupportFooterNSView: NSView {
 
     private func rebuild() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        guard let mark = SupportConfig.githubMark() else {
-            stack.addArrangedSubview(textLabel(L("Hardware Control бесплатен и открыт",
-                                                 "Hardware Control is free and open")))
-            stack.addArrangedSubview(textLabel("·"))
-            stack.addArrangedSubview(linkButton(L("Звезда на GitHub ↗", "Star on GitHub ↗"),
-                                                image: nil, action: #selector(openGitHub)))
-            stack.addArrangedSubview(textLabel("·"))
-            stack.addArrangedSubview(linkButton(L("♡ Поддержать ↗", "♡ Support ↗"),
-                                                image: nil, action: #selector(openSupport)))
-            return
-        }
-        stack.addArrangedSubview(textLabel(L("Hardware Control бесплатен и открыт",
-                                             "Hardware Control is free and open")))
-        stack.addArrangedSubview(textLabel("·"))
+        let mark = SupportConfig.githubMark()
         stack.addArrangedSubview(linkButton(L("Звезда на GitHub ↗", "Star on GitHub ↗"),
                                             image: mark, action: #selector(openGitHub)))
         stack.addArrangedSubview(textLabel("·"))
