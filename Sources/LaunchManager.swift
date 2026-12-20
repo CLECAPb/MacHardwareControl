@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 
 // MARK: - Файл состояния для фонового помощника
 

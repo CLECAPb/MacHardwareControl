@@ -1,76 +1,9 @@
 import SwiftUI
 import AppKit
 
-// MARK: - Вспомогательные функции
-
-func ruPlural(_ n: Int, _ one: String, _ few: String, _ many: String) -> String {
-    let mod10 = abs(n) % 10
-    let mod100 = abs(n) % 100
-    if mod10 == 1 && mod100 != 11 { return one }
-    if mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) { return few }
-    return many
-}
-
-func coresText(_ n: Int) -> String {
-    let ru = "\(n) \(ruPlural(n, "ядро", "ядра", "ядер"))"
-    let en = n == 1 ? "1 core" : "\(n) cores"
-    return L(ru, en)
-}
-
-func threadsText(_ n: Int) -> String {
-    let ru = "\(n) \(ruPlural(n, "поток", "потока", "потоков"))"
-    let en = n == 1 ? "1 thread" : "\(n) threads"
-    return L(ru, en)
-}
-
-func countsLine(cores: Int, threads: Int) -> String {
-    "\(coresText(cores)) · \(threadsText(threads))"
-}
-
-func activeSummary(_ st: CoreStatus) -> String {
-    let ru = "\(st.active_cores) из \(st.max_cores) ядер · \(st.active_threads) из \(st.max_threads) потоков"
-    let en = "\(st.active_cores) of \(st.max_cores) cores · \(st.active_threads) of \(st.max_threads) threads"
-    return L(ru, en)
-}
-
-/// Быстрый выбор: для 8 ядер — [8, 6, 4, 2]; для 2 ядер — [2, 1];
-/// для 4/6 ядер добавляется вариант «1 ядро», чтобы влезло не больше 4 пунктов.
-func presetCoreCounts(maxCores: Int) -> [Int] {
-    guard maxCores >= 1 else { return [] }
-    if maxCores <= 2 {
-        return Array(1...maxCores).reversed()
-    }
-    var result: [Int] = []
-    var value = maxCores
-    while value >= 2 && result.count < 4 {
-        result.append(value)
-        value -= 2
-    }
-    if result.count < 4 && !result.contains(1) {
-        result.append(1)
-    }
-    return result
-}
-
-func footnoteText(_ st: CoreStatus) -> String {
-    let ruCache: String
-    let enCache: String
-    if let mb = st.l3_cache_mb, mb > 0 {
-        ruCache = " (\(mb) МБ)"
-        enCache = " (\(mb) MB)"
-    } else {
-        ruCache = ""
-        enCache = ""
-    }
-    let ru = "Меняется только число активных ядер и потоков. Кэш\(ruCache) и частоты остаются прежними. "
-           + "После перезагрузки macOS вернёт все ядра."
-    let en = "Only the number of active cores and threads changes. Cache\(enCache) and clock speeds stay the same. "
-           + "After a reboot macOS restores all cores."
-    return L(ru, en)
-}
-
 // MARK: - Нативный сегментированный переключатель
 
+@available(macOS 13.0, *)
 struct NativeSegmentedControl: NSViewRepresentable {
     let labels: [String]
     let tooltips: [String]
@@ -133,6 +66,7 @@ struct NativeSegmentedControl: NSViewRepresentable {
 
 // MARK: - Плитка ядра
 
+@available(macOS 13.0, *)
 struct CoreTile: View {
     let number: Int
     let threadsPerCore: Int
@@ -224,6 +158,7 @@ struct CoreTile: View {
 
 // MARK: - Главный экран
 
+@available(macOS 13.0, *)
 extension View {
     /// Назначает кнопке действие по Return только когда её вкладка активна,
     /// чтобы скрытые вкладки не перехватывали клавишу.
@@ -237,6 +172,7 @@ extension View {
     }
 }
 
+@available(macOS 13.0, *)
 struct ContentView: View {
     @ObservedObject var model: CoreModel
     var isActive: Bool = true
@@ -335,7 +271,7 @@ struct ContentView: View {
                 .padding(.vertical, 6)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.targetCores)
             } header: {
-                Text(L("Ядра", "Cores"))
+                Text(L("Процессор", "Processor"))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("Нажмите на ядро, чтобы оставить его и все предыдущие.",

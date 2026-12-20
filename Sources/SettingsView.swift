@@ -3,6 +3,7 @@ import AppKit
 
 /// Состояние панели настроек (шестерёнка): открывается поверх единственного окна.
 @MainActor
+@available(macOS 13.0, *)
 final class SettingsPanel: ObservableObject {
     static let shared = SettingsPanel()
     @Published var isPresented = false
@@ -10,6 +11,7 @@ final class SettingsPanel: ObservableObject {
     private init() {}
 }
 
+@available(macOS 13.0, *)
 struct SettingsView: View {
     @ObservedObject var coreModel: CoreModel
     @ObservedObject var gpuModel: GpuModel

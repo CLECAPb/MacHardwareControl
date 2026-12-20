@@ -3,7 +3,7 @@ import AppKit
 
 // MARK: - Плитка показателя
 
-struct MetricValue: Identifiable {
+struct SwiftUIMetricValue: Identifiable {
     let id: String
     let title: String
     let value: String
@@ -11,8 +11,9 @@ struct MetricValue: Identifiable {
     let available: Bool
 }
 
+@available(macOS 13.0, *)
 struct MetricTile: View {
-    let metric: MetricValue
+    let metric: SwiftUIMetricValue
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -54,6 +55,7 @@ struct MetricTile: View {
 
 // MARK: - Вкладка «Графика»
 
+@available(macOS 13.0, *)
 struct GpuView: View {
     @ObservedObject var model: GpuModel
     var isActive: Bool = true
@@ -248,10 +250,10 @@ struct GpuView: View {
 
     // MARK: Показатели мониторинга
 
-    private func metrics(_ st: GpuStatus) -> [MetricValue] {
+    private func metrics(_ st: GpuStatus) -> [SwiftUIMetricValue] {
         let amd = st.stat(for: "amd")
         let active = amd.map { !$0.powered_off } ?? false
-        var items: [MetricValue] = []
+        var items: [SwiftUIMetricValue] = []
 
         let mhz = L("МГц", "MHz")
         let watt = L("Вт", "W")
@@ -260,57 +262,57 @@ struct GpuView: View {
         // Загрузка
         let loadTitle = L("Загрузка", "Load")
         if active, let util = amd?.utilization_pct {
-            items.append(MetricValue(id: "util", title: loadTitle, value: "\(util)", unit: "%", available: true))
+            items.append(SwiftUIMetricValue(id: "util", title: loadTitle, value: "\(util)", unit: "%", available: true))
         } else {
-            items.append(MetricValue(id: "util", title: loadTitle, value: "—", unit: "", available: false))
+            items.append(SwiftUIMetricValue(id: "util", title: loadTitle, value: "—", unit: "", available: false))
         }
 
         // Частота ядра
         let coreTitle = L("Частота ядра", "Core clock")
         if active, let clock = amd?.core_clock_mhz {
-            items.append(MetricValue(id: "core", title: coreTitle, value: "\(clock)", unit: mhz, available: true))
+            items.append(SwiftUIMetricValue(id: "core", title: coreTitle, value: "\(clock)", unit: mhz, available: true))
         } else {
-            items.append(MetricValue(id: "core", title: coreTitle, value: "—", unit: "", available: false))
+            items.append(SwiftUIMetricValue(id: "core", title: coreTitle, value: "—", unit: "", available: false))
         }
 
         // Частота памяти
         let memTitle = L("Частота памяти", "Memory clock")
         if active, let clock = amd?.memory_clock_mhz {
-            items.append(MetricValue(id: "mem", title: memTitle, value: "\(clock)", unit: mhz, available: true))
+            items.append(SwiftUIMetricValue(id: "mem", title: memTitle, value: "\(clock)", unit: mhz, available: true))
         } else {
-            items.append(MetricValue(id: "mem", title: memTitle, value: "—", unit: "", available: false))
+            items.append(SwiftUIMetricValue(id: "mem", title: memTitle, value: "—", unit: "", available: false))
         }
 
         // Потребление
         let powerTitle = L("Потребление", "Power")
         if active, let power = amd?.power_w {
-            items.append(MetricValue(id: "power", title: powerTitle, value: "\(power)", unit: watt, available: true))
+            items.append(SwiftUIMetricValue(id: "power", title: powerTitle, value: "\(power)", unit: watt, available: true))
         } else {
-            items.append(MetricValue(id: "power", title: powerTitle, value: "—", unit: "", available: false))
+            items.append(SwiftUIMetricValue(id: "power", title: powerTitle, value: "—", unit: "", available: false))
         }
 
         // Температура: драйвер дискретной видеокарты, иначе датчик SMC
         let tempTitle = L("Температура", "Temperature")
         if let temp = amd?.temperature_c {
-            items.append(MetricValue(id: "temp", title: tempTitle, value: "\(temp)", unit: "°C", available: true))
+            items.append(SwiftUIMetricValue(id: "temp", title: tempTitle, value: "\(temp)", unit: "°C", available: true))
         } else if let smcTemp = st.temps.gpu_c {
-            items.append(MetricValue(id: "temp", title: tempTitle, value: "\(Int(smcTemp.rounded()))", unit: "°C", available: true))
+            items.append(SwiftUIMetricValue(id: "temp", title: tempTitle, value: "\(Int(smcTemp.rounded()))", unit: "°C", available: true))
         } else {
-            items.append(MetricValue(id: "temp", title: tempTitle, value: "—", unit: "", available: false))
+            items.append(SwiftUIMetricValue(id: "temp", title: tempTitle, value: "—", unit: "", available: false))
         }
 
         // Видеопамять
         let vramTitle = L("Видеопамять", "VRAM")
         if active, let used = amd?.vram_used_bytes {
-            items.append(MetricValue(id: "vram", title: vramTitle, value: formatVramUsed(used), unit: "", available: true))
+            items.append(SwiftUIMetricValue(id: "vram", title: vramTitle, value: formatVramUsed(used), unit: "", available: true))
         } else {
-            items.append(MetricValue(id: "vram", title: vramTitle, value: "—", unit: "", available: false))
+            items.append(SwiftUIMetricValue(id: "vram", title: vramTitle, value: "—", unit: "", available: false))
         }
 
         // Вентиляторы (SMC)
         for fan in st.fans.sorted(by: { $0.index < $1.index }) {
             items.append(
-                MetricValue(
+                SwiftUIMetricValue(
                     id: "fan\(fan.index)",
                     title: L("Вентилятор \(fan.index + 1)", "Fan \(fan.index + 1)"),
                     value: "\(Int(fan.rpm.rounded()))",

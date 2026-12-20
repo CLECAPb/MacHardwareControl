@@ -3,6 +3,7 @@ import AppKit
 
 // MARK: - Редактор кривой (график «обороты от температуры»)
 
+@available(macOS 13.0, *)
 struct FanCurveEditor: View {
     @Binding var points: [FanCurvePoint]
     let minRPM: Double
@@ -304,6 +305,7 @@ struct FanCurveEditor: View {
 
 // MARK: - Вкладка «Вентиляторы»
 
+@available(macOS 13.0, *)
 struct FanView: View {
     @ObservedObject var model: FanModel
     var isActive: Bool = true

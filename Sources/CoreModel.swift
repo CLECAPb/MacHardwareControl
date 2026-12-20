@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 
 struct CoreStatus: Decodable, Equatable, Sendable {
     let max_cores: Int

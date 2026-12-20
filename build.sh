@@ -40,36 +40,40 @@ PY
 fi
 
 echo "→ Компилируем corectl…"
-clang -O2 -Wall -Wextra -target x86_64-apple-macos15.0 \
+clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
     -o "$BUILD/corectl" "$SRC/corectl.c"
 
 echo "→ Компилируем gpuctl…"
-clang -O2 -Wall -Wextra -target x86_64-apple-macos15.0 \
+clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
     -o "$BUILD/gpuctl" "$SRC/gpuctl.c" -framework IOKit -framework CoreFoundation
 
 echo "→ Компилируем fanctl…"
-clang -O2 -Wall -Wextra -target x86_64-apple-macos15.0 \
+clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
     -o "$BUILD/fanctl" "$SRC/fanctl.c" -framework IOKit -framework CoreFoundation
 
 echo "→ Компилируем yadrad и yadrasetup (фоновый помощник)…"
-clang -O2 -Wall -Wextra -target x86_64-apple-macos15.0 \
+clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
     -o "$BUILD/yadrad" "$SRC/yadrad.c" -framework IOKit -framework CoreFoundation
-clang -O2 -Wall -Wextra -target x86_64-apple-macos15.0 \
+clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
     -o "$BUILD/yadrasetup" "$SRC/yadrasetup.c"
 
 echo "→ Компилируем PrivilegedRunner…"
-clang -fobjc-arc -O2 -Wall -Wextra -Wno-deprecated-declarations \
+clang -fobjc-arc -O2 -Wall -Wextra -Wno-deprecated-declarations -target x86_64-apple-macos10.15 \
     -c "$SRC/PrivilegedRunner.m" -o "$BUILD/PrivilegedRunner.o"
 
-echo "→ Компилируем приложение (SwiftUI)…"
+echo "→ Компилируем приложение (AppKit)…"
 swiftc -O -swift-version 5 -parse-as-library \
-    -target x86_64-apple-macos15.0 \
+    -target x86_64-apple-macos10.15 \
     -import-objc-header "$SRC/Bridging-Header.h" \
-    -framework SwiftUI -framework AppKit -framework Foundation -framework Security -framework Metal \
+    -framework SwiftUI -framework AppKit -framework Foundation -framework Security -framework Metal -framework Combine \
     "$SRC/Localization.swift" "$SRC/CoreModel.swift" "$SRC/PrivilegedSupport.swift" "$SRC/GpuModel.swift" \
     "$SRC/HardwareProfile.swift" "$SRC/FanModel.swift" "$SRC/LaunchManager.swift" \
+    "$SRC/AppKitUI.swift" "$SRC/CorePaneController.swift" "$SRC/GpuPaneController.swift" \
+    "$SRC/FanPaneController.swift" "$SRC/SettingsWindowController.swift" \
+    "$SRC/MainWindowController.swift" "$SRC/PopoverViewController.swift" \
     "$SRC/ContentView.swift" "$SRC/GpuView.swift" "$SRC/FanView.swift" \
-    "$SRC/SettingsView.swift" "$SRC/HardwareControlApp.swift" \
+    "$SRC/SettingsView.swift" "$SRC/ModernSwiftUIApp.swift" \
+    "$SRC/HardwareControlApp.swift" \
     "$BUILD/PrivilegedRunner.o" \
     -o "$BUILD/HardwareControl"
 

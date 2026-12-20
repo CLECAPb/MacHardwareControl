@@ -108,7 +108,7 @@ static int smc_open(void)
     if (g_smc != 0) {
         return 0;
     }
-    io_service_t svc = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"));
+    io_service_t svc = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("AppleSMC"));
     if (!svc) {
         return -1;
     }

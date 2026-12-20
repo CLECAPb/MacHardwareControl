@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import Combine
 import Metal
 
 // MARK: - Модели данных gpuctl
@@ -531,7 +532,12 @@ func loadGpuDevices() -> [GpuDeviceInfo] {
         } else {
             id = "other-\(index)"
         }
-        let metalLabel = device.supportsFamily(.metal3) ? "Metal 3" : "Metal"
+        let metalLabel: String
+        if #available(macOS 13.0, *) {
+            metalLabel = device.supportsFamily(.metal3) ? "Metal 3" : "Metal"
+        } else {
+            metalLabel = "Metal"
+        }
         let vram = device.recommendedMaxWorkingSetSize
         let discrete = !device.isLowPower && !device.hasUnifiedMemory
         result.append(
