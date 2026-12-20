@@ -26,6 +26,7 @@ final class ModernAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         NSApp.setActivationPolicy(storedShowInDock() ? .regular : .accessory)
+        UpdateManager.shared.start()
         if isAutostart {
             // Запуск при входе в систему: окно не показываем, приложение
             // остаётся в верхней панели; открыть окно можно из меню.
@@ -90,38 +91,42 @@ struct RootView: View {
     }
 
     var body: some View {
-        Group {
-            if profile.availableTabTags.isEmpty {
-                noControlsView
-            } else if profile.availableTabTags.count == 1 {
-                singleTabView(profile.availableTabTags[0])
-            } else {
-                TabView(selection: $selectedTab) {
-                    if profile.coreTabVisible {
-                        ContentView(model: coreModel, isActive: selectedTab == 0)
-                            .tabItem {
-                                Label(L("Процессор", "Processor"), systemImage: "cpu")
-                            }
-                            .tag(0)
-                    }
-                    if profile.gpuTabVisible {
-                        GpuView(model: gpuModel, isActive: selectedTab == 1)
-                            .tabItem {
-                                Label(L("Графика", "Graphics"), systemImage: "display")
-                            }
-                            .tag(1)
-                    }
-                    if profile.fanTabVisible {
-                        FanView(model: fanModel, isActive: selectedTab == 2)
-                            .tabItem {
-                                Label(L("Вентиляторы", "Fans"), systemImage: "fanblades")
-                            }
-                            .tag(2)
+        VStack(spacing: 0) {
+            Group {
+                if profile.availableTabTags.isEmpty {
+                    noControlsView
+                } else if profile.availableTabTags.count == 1 {
+                    singleTabView(profile.availableTabTags[0])
+                } else {
+                    TabView(selection: $selectedTab) {
+                        if profile.coreTabVisible {
+                            ContentView(model: coreModel, isActive: selectedTab == 0)
+                                .tabItem {
+                                    Label(L("Процессор", "Processor"), systemImage: "cpu")
+                                }
+                                .tag(0)
+                        }
+                        if profile.gpuTabVisible {
+                            GpuView(model: gpuModel, isActive: selectedTab == 1)
+                                .tabItem {
+                                    Label(L("Графика", "Graphics"), systemImage: "display")
+                                }
+                                .tag(1)
+                        }
+                        if profile.fanTabVisible {
+                            FanView(model: fanModel, isActive: selectedTab == 2)
+                                .tabItem {
+                                    Label(L("Вентиляторы", "Fans"), systemImage: "fanblades")
+                                }
+                                .tag(2)
+                        }
                     }
                 }
             }
+            .frame(width: AppLayout.windowWidth, height: currentHeight)
+            SupportFooterView()
         }
-        .frame(width: AppLayout.windowWidth, height: currentHeight)
+        .frame(width: AppLayout.windowWidth, height: currentHeight + SupportConfig.footerHeight)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {

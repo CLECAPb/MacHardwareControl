@@ -71,6 +71,7 @@ swiftc -O -swift-version 5 -parse-as-library \
     "$SRC/AppKitUI.swift" "$SRC/CorePaneController.swift" "$SRC/GpuPaneController.swift" \
     "$SRC/FanPaneController.swift" "$SRC/SettingsWindowController.swift" \
     "$SRC/MainWindowController.swift" "$SRC/PopoverViewController.swift" \
+    "$SRC/SupportFooter.swift" "$SRC/UpdateManager.swift" \
     "$SRC/ContentView.swift" "$SRC/GpuView.swift" "$SRC/FanView.swift" \
     "$SRC/SettingsView.swift" "$SRC/ModernSwiftUIApp.swift" \
     "$SRC/HardwareControlApp.swift" \
@@ -87,6 +88,7 @@ cp "$BUILD/fanctl" "$APP/Contents/Resources/fanctl"
 cp "$BUILD/yadrad" "$APP/Contents/Resources/yadrad"
 cp "$BUILD/yadrasetup" "$APP/Contents/Resources/yadrasetup"
 cp "$RES/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp "$RES/GitHubMark.png" "$APP/Contents/Resources/GitHubMark.png"
 cp "$RES/Info.plist" "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 chmod 755 "$APP/Contents/MacOS/HardwareControl" \

@@ -8,6 +8,10 @@
 		<data>
 		kJQtbDaBKBGeueYq9MRFzCLLtkQ=
 		</data>
+		<key>Resources/GitHubMark.png</key>
+		<data>
+		MjuZQw3UJGBK5XoZqR8lN24gl1k=
+		</data>
 		<key>Resources/corectl</key>
 		<data>
 		D5LVB6zR2VOKGbQ1GloHuVJD/+0=
@@ -36,6 +40,13 @@
 			<key>hash2</key>
 			<data>
 			r0i3NpPTctjMVWFpvWr5F/hYjteW16tv/SwncLame8I=
+			</data>
+		</dict>
+		<key>Resources/GitHubMark.png</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			dM+QrC/mYkqxBWys6hHPftT4vvVLuw6GljgBO7pFvAg=
 			</data>
 		</dict>
 		<key>Resources/corectl</key>

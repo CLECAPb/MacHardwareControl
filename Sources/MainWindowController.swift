@@ -12,6 +12,7 @@ final class MainRootViewController: NSViewController {
     private var segmented: NSSegmentedControl?
     private var gearButton: NSButton?
     private var container = NSView()
+    private var footer: SupportFooterNSView?
     private var panes: [Int: NSViewController] = [:]
     private var currentTag: Int?
     private var tabTags: [Int] = []
@@ -32,7 +33,7 @@ final class MainRootViewController: NSViewController {
     override func loadView() {
         let defaultTag = profile.defaultTab
         let root = NSView(frame: NSRect(x: 0, y: 0, width: AppLayout.windowWidth,
-                                        height: Self.headerHeight + height(forTag: defaultTag)))
+                                        height: Self.headerHeight + height(forTag: defaultTag) + SupportConfig.footerHeight))
         root.wantsLayer = true
         root.layer?.backgroundColor = UITheme.pageBackground.cgColor
         view = root
@@ -41,12 +42,18 @@ final class MainRootViewController: NSViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         buildHeader()
+        let foot = SupportFooterNSView(frame: .zero)
+        view.addSubview(foot)
+        footer = foot
         container.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(container)
         NSLayoutConstraint.activate([
+            foot.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            foot.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            foot.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             container.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             container.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            container.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            container.bottomAnchor.constraint(equalTo: foot.topAnchor),
             container.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.headerHeight),
         ])
         LanguageManager.shared.objectWillChange
@@ -153,7 +160,7 @@ final class MainRootViewController: NSViewController {
         pinToEdges(pane.view, in: container)
         container.layoutSubtreeIfNeeded()
         if notifyHeight {
-            onHeightChange?(Self.headerHeight + height(forTag: targetTag))
+            onHeightChange?(Self.headerHeight + height(forTag: targetTag) + SupportConfig.footerHeight)
         }
     }
 
@@ -194,7 +201,7 @@ final class MainWindowController: NSWindowController {
     init(coreModel: CoreModel, gpuModel: GpuModel, fanModel: FanModel) {
         rootVC = MainRootViewController(coreModel: coreModel, gpuModel: gpuModel, fanModel: fanModel)
         let profile = HardwareProfile.shared
-        let initialHeight = MainRootViewController.headerHeight + rootVC.height(forTag: profile.defaultTab)
+        let initialHeight = MainRootViewController.headerHeight + rootVC.height(forTag: profile.defaultTab) + SupportConfig.footerHeight
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: AppLayout.windowWidth, height: initialHeight),
                               styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView],
                               backing: .buffered, defer: false)

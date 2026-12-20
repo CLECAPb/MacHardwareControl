@@ -18,9 +18,17 @@ struct SettingsView: View {
     @ObservedObject var fanModel: FanModel
     @ObservedObject private var language = LanguageManager.shared
     @ObservedObject private var launchManager = LaunchManager.shared
+    @ObservedObject private var updates = UpdateManager.shared
     @Environment(\.dismiss) private var dismiss
     @AppStorage(showInDockDefaultsKey) private var showInDock = true
     private let profile = HardwareProfile.shared
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .short
+        return f
+    }()
 
     private var dockBinding: Binding<Bool> {
         Binding(
@@ -201,10 +209,92 @@ struct SettingsView: View {
                 } header: {
                     Text(L("Общие", "General"))
                 }
+
+                Section {
+                    HStack(spacing: 8) {
+                        Text(L("Установленная версия", "Installed version"))
+                        Spacer(minLength: 8)
+                        Text(updates.currentVersionText)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+
+                    HStack(alignment: .center, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(L("Проверять обновления автоматически",
+                                   "Check for updates automatically"))
+                            if let date = updates.lastChecked {
+                                Text(L("Последняя проверка: ", "Last checked: ") + Self.timeFormatter.string(from: date))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Toggle("", isOn: $updates.autoCheck)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                    }
+
+                    if let info = updates.availableUpdate {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(L("Доступна версия \(info.version)",
+                                   "Version \(info.version) is available"))
+                                .font(.body.weight(.medium))
+                            if !info.notes.isEmpty {
+                                Text(info.notes)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            HStack(spacing: 8) {
+                                Button(updates.isDownloading
+                                       ? L("Загрузка…", "Downloading…")
+                                       : L("Скачать и установить", "Download & install")) {
+                                    updates.downloadAndInstall()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(updates.isDownloading)
+                                if updates.isDownloading {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                            }
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            Button(updates.isChecking
+                                   ? L("Проверка…", "Checking…")
+                                   : L("Проверить обновления", "Check for updates")) {
+                                updates.checkForUpdates()
+                            }
+                            .disabled(updates.isChecking || updates.isDownloading)
+                            if updates.isChecking {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Spacer(minLength: 8)
+                        }
+                        if let status = updates.statusMessage {
+                            Text(status)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let error = updates.errorMessage {
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } header: {
+                    Text(L("Обновления", "Updates"))
+                }
             }
             .formStyle(.grouped)
         }
-        .frame(width: 540, height: 440)
+        .frame(width: 540, height: 600)
         .alert(item: $launchManager.alertInfo) { info in
             Alert(
                 title: Text(info.title),

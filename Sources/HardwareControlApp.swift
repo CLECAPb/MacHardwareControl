@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         setupMainMenu()
+        UpdateManager.shared.start()
         launchManager.attach(coreModel: coreModel, gpuModel: gpuModel, fanModel: fanModel)
         if profile.coreTabVisible {
             coreModel.start()
