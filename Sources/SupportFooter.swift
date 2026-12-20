@@ -4,8 +4,8 @@ import SwiftUI
 
 enum SupportConfig {
     static let githubURL = URL(string: "https://github.com/CLECAPb/MacHardwareControl")!
-    /// Сервис поддержки разработчика (Boosty — выплаты в рублях).
-    static let supportURL = URL(string: "https://boosty.to/clecapb")!
+    /// Сервис поддержки разработчика (Tribute — выплаты в рублях).
+    static let supportURL = URL(string: "https://web.tribute.tg/d/X10")!
     static let footerHeight: CGFloat = 28
 
     static func githubMark() -> NSImage? {
