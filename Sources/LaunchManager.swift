@@ -7,6 +7,7 @@ import Combine
 struct YadraDaemonState: Equatable {
     var cores: Int?
     var gpuMode: Int?
+    var turboEnabled: Bool?
     var fanMode: String
     var fanCurves: [Int: [FanCurvePoint]]
     var restore: Bool
@@ -14,12 +15,14 @@ struct YadraDaemonState: Equatable {
 
     init(cores: Int? = nil,
          gpuMode: Int? = nil,
+         turboEnabled: Bool? = nil,
          fanMode: String = "auto",
          fanCurves: [Int: [FanCurvePoint]] = [:],
          restore: Bool = false,
          revision: Int = 0) {
         self.cores = cores
         self.gpuMode = gpuMode
+        self.turboEnabled = turboEnabled
         self.fanMode = fanMode
         self.fanCurves = fanCurves
         self.restore = restore
@@ -68,6 +71,14 @@ final class YadraStateStore {
         writeUnlocked(state)
     }
 
+    func updateTurbo(_ enabled: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        var state = readUnlocked()
+        state.turboEnabled = enabled
+        writeUnlocked(state)
+    }
+
     func updateGpuMode(_ mode: Int) {
         lock.lock()
         defer { lock.unlock() }
@@ -101,6 +112,12 @@ final class YadraStateStore {
                 state.cores = Int(value)
             case "gpu_mode":
                 state.gpuMode = Int(value)
+            case "turbo":
+                if value == "1" || value.lowercased() == "true" {
+                    state.turboEnabled = true
+                } else if value == "0" || value.lowercased() == "false" {
+                    state.turboEnabled = false
+                }
             case "fan_mode":
                 state.fanMode = value
             case "restore":
@@ -131,6 +148,9 @@ final class YadraStateStore {
         }
         if let gpuMode = state.gpuMode {
             lines.append("gpu_mode=\(gpuMode)")
+        }
+        if let turbo = state.turboEnabled {
+            lines.append("turbo=\(turbo ? 1 : 0)")
         }
         lines.append("fan_mode=\(state.fanMode)")
         for index in state.fanCurves.keys.sorted() {
@@ -182,7 +202,13 @@ enum AccessMode: String {
 @MainActor
 final class LaunchManager: ObservableObject {
     static let shared = LaunchManager()
-    static let accessModeDefaultsKey = "accessModeV1"
+    /// Новый ключ по сравнению с 1.0.0: старые сохранённые значения больше не
+    /// включают режим «без пароля» по умолчанию.
+    static let accessModeDefaultsKey = "accessModeV2"
+    static let previousAccessModeDefaultsKey = "accessModeV1"
+    /// Версия установленного фонового помощника (файл /Library/PrivilegedHelperTools/yadra/version).
+    static let bundledHelperVersion = "2"
+    private static let helperVersionPath = "/Library/PrivilegedHelperTools/yadra/version"
 
     static var helperInstallPrompt: String {
         L("«Hardware Control» хочет установить фоновый помощник, чтобы управлять ядрами, "
@@ -190,6 +216,13 @@ final class LaunchManager: ObservableObject {
           + "Введите пароль администратора, чтобы продолжить.",
           "Hardware Control wants to install a background helper to control cores, graphics, "
           + "and fans without asking for a password again. "
+          + "Enter your administrator password to continue.")
+    }
+
+    static var helperUpdatePrompt: String {
+        L("«Hardware Control» хочет обновить фоновый помощник для новой версии приложения. "
+          + "Введите пароль администратора, чтобы продолжить.",
+          "Hardware Control wants to update the background helper for the new version of the app. "
           + "Enter your administrator password to continue.")
     }
 
@@ -204,6 +237,7 @@ final class LaunchManager: ObservableObject {
     private let daemonPlist = "/Library/LaunchDaemons/local.yadra.helper.plist"
 
     private var isInstallingHelper = false
+    private var didPromptHelperUpdate = false
     private var pendingHelperCompletions: [(Bool, Bool, String?) -> Void] = []
     private weak var coreModel: CoreModel?
     private weak var gpuModel: GpuModel?
@@ -224,10 +258,11 @@ final class LaunchManager: ObservableObject {
            let saved = AccessMode(rawValue: raw) {
             accessMode = saved
         } else {
-            // По умолчанию: если помощник уже установлен — доступ выдан,
-            // иначе пароль запрашивается при каждом изменении.
-            accessMode = installed ? .helper : .askPassword
+            // По умолчанию всегда запрашиваем пароль при каждом изменении.
+            // Постоянный доступ («без пароля») включается только вручную.
+            accessMode = .askPassword
         }
+        UserDefaults.standard.removeObject(forKey: LaunchManager.previousAccessModeDefaultsKey)
     }
 
     private func saveAccessMode(_ mode: AccessMode) {
@@ -238,6 +273,24 @@ final class LaunchManager: ObservableObject {
     private static func checkHelperInstalled() -> Bool {
         FileManager.default.isExecutableFile(atPath: "/Library/PrivilegedHelperTools/yadra/yadrad") &&
         FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/local.yadra.helper.plist")
+    }
+
+    private static func installedHelperVersion() -> String? {
+        guard let raw = try? String(contentsOfFile: helperVersionPath, encoding: .utf8) else {
+            return nil
+        }
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Установлен ли помощник актуальной версии (или его нужно переустановить
+    /// после обновления приложения).
+    var helperUpdateRequired: Bool {
+        helperInstalled && LaunchManager.installedHelperVersion() != LaunchManager.bundledHelperVersion
+    }
+
+    /// Помощник установлен и готов к работе без обновления.
+    var helperUsable: Bool {
+        helperInstalled && !helperUpdateRequired
     }
 
     /// Тумблер «Запускать вместе с macOS»: помощник установлен и агент входа добавлен.
@@ -258,7 +311,33 @@ final class LaunchManager: ObservableObject {
         self.coreModel = coreModel
         self.gpuModel = gpuModel
         self.fanModel = fanModel
+        updateHelperIfNeededInBackground()
         reconcileStateWithActualIfNeeded()
+    }
+
+    /// После обновления приложения установленный помощник может быть старой
+    /// версии. В режиме постоянного доступа один раз предлагаем его обновить.
+    private func updateHelperIfNeededInBackground() {
+        guard !didPromptHelperUpdate else { return }
+        guard accessMode == .helper, helperUpdateRequired, !isInstallingHelper else { return }
+        didPromptHelperUpdate = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.accessMode == .helper, self.helperUpdateRequired else { return }
+            self.installHelperIfNeeded { [weak self] success, canceled, message in
+                guard let self else { return }
+                if success {
+                    self.coreModel?.refresh(initial: false)
+                    self.gpuModel?.refresh(initial: false)
+                    self.fanModel?.refresh()
+                } else if !canceled {
+                    self.alertInfo = AlertInfo(
+                        title: L("Не удалось обновить фоновый помощник",
+                                 "Couldn’t update the background helper"),
+                        message: message ?? L("Неизвестная ошибка.", "Unknown error.")
+                    )
+                }
+            }
+        }
     }
 
     // MARK: Тумблер автозапуска с восстановлением
@@ -364,7 +443,7 @@ final class LaunchManager: ObservableObject {
         guard !isBusy else { return }
         alertInfo = nil
         if mode == .helper {
-            if accessMode == .helper && helperInstalled { return }
+            if accessMode == .helper && helperUsable { return }
             enableHelperAccess()
         } else {
             if accessMode == .askPassword && !helperInstalled {
@@ -485,10 +564,11 @@ final class LaunchManager: ObservableObject {
     /// запрашивается один раз; параллельные вызовы ждут одну и ту же установку.
     /// completion(success, canceled, errorMessage) вызывается в главном потоке.
     func installHelperIfNeeded(completion: @escaping (_ success: Bool, _ canceled: Bool, _ message: String?) -> Void) {
-        if helperInstalled {
+        if helperUsable {
             completion(true, false, nil)
             return
         }
+        let isUpdate = helperInstalled
         pendingHelperCompletions.append(completion)
         if isInstallingHelper {
             return
@@ -502,7 +582,7 @@ final class LaunchManager: ObservableObject {
         persistCurrentState(restore: loginAgentInstalled)
 
         let supportDir = YadraStateStore.shared.supportDirPath
-        let prompt = LaunchManager.helperInstallPrompt
+        let prompt = isUpdate ? LaunchManager.helperUpdatePrompt : LaunchManager.helperInstallPrompt
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var errorMessage: String?
@@ -538,7 +618,7 @@ final class LaunchManager: ObservableObject {
                 self.refreshStatus()
                 self.isInstallingHelper = false
                 self.isBusy = false
-                var success = self.helperInstalled && errorMessage == nil
+                var success = self.helperUsable && errorMessage == nil
                 if !success, errorMessage == nil {
                     errorMessage = L("Не удалось установить фоновый помощник.",
                                      "Couldn’t install the background helper.")
@@ -563,6 +643,7 @@ final class LaunchManager: ObservableObject {
         let existing = YadraStateStore.shared.read()
         var cores = existing.cores
         var gpuMode = existing.gpuMode
+        let turbo = existing.turboEnabled
         var fanMode = existing.fanMode
         var curves = existing.fanCurves
 
@@ -586,6 +667,7 @@ final class LaunchManager: ObservableObject {
             YadraDaemonState(
                 cores: cores,
                 gpuMode: gpuMode,
+                turboEnabled: turbo,
                 fanMode: fanMode,
                 fanCurves: curves,
                 restore: flag
@@ -690,7 +772,7 @@ final class LaunchManager: ObservableObject {
 
     nonisolated private static func stageInstaller() throws -> String {
         var setupPath = ""
-        for name in ["yadrasetup", "yadrad", "corectl"] {
+        for name in ["yadrasetup", "yadrad", "corectl", "turboctl"] {
             guard let source = Bundle.main.url(forResource: name, withExtension: nil) else {
                 throw PrivilegedSessionError(message: L("В приложении не найден компонент \(name).",
                                                         "The bundled \(name) component is missing."))
@@ -700,6 +782,12 @@ final class LaunchManager: ObservableObject {
                 setupPath = staged
             }
         }
+        guard let resources = Bundle.main.resourceURL else {
+            throw PrivilegedSessionError(message: L("Не найден каталог ресурсов приложения.",
+                                                    "The app resources directory is missing."))
+        }
+        let kext = resources.appendingPathComponent("DisableTurboBoost.64bits.kext")
+        _ = try PrivilegedRunner.stageDirectory(named: "DisableTurboBoost.64bits.kext", from: kext.path)
         return setupPath
     }
 
@@ -789,20 +877,7 @@ final class LaunchManager: ObservableObject {
     }
 
     nonisolated private static func runProcess(path: String, args: [String]) -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        let outPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-        } catch {
-            return ""
-        }
-        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(data: data, encoding: .utf8) ?? ""
+        ToolRunner.run(path: path, args: args, timeout: 6).1
     }
 
     nonisolated private static func xmlEscape(_ string: String) -> String {

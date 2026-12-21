@@ -280,6 +280,8 @@ struct ContentView: View {
                 }
             }
 
+            TurboControlSection()
+
             Section {
                 HStack(spacing: 8) {
                     Button {

@@ -43,6 +43,8 @@ extern char **environ;
 #define CURVE_INTERVAL        1.2
 #define SAFETY_TEMP_C         95.0
 #define CORECTL_PATH          "/Library/PrivilegedHelperTools/yadra/corectl"
+#define TURBOTL_PATH          "/Library/PrivilegedHelperTools/yadra/turboctl"
+#define KEXT_BUNDLE_ID        "com.rugarciap.DisableTurboBoost"
 #define PMSET_PATH            "/usr/bin/pmset"
 #define READY_PATH            "/var/run/yadra-helper.ready"
 
@@ -465,6 +467,8 @@ typedef struct {
     int cores;
     int has_gpu;
     int gpu_mode;
+    int has_turbo;
+    int turbo_enabled;
     int fan_mode;
     curve_t curves[MAX_FANS];
     int curve_present[MAX_FANS];
@@ -510,6 +514,9 @@ static void parse_state_text(const char *text, state_cfg_t *cfg)
                         cfg->has_gpu = 1;
                         cfg->gpu_mode = v;
                     }
+                } else if (strcmp(key, "turbo") == 0) {
+                    cfg->has_turbo = 1;
+                    cfg->turbo_enabled = (atoi(val) != 0 || strcmp(val, "true") == 0);
                 } else if (strcmp(key, "fan_mode") == 0) {
                     if (strcmp(val, "auto") == 0) cfg->fan_mode = FAN_MODE_AUTO;
                     else if (strcmp(val, "curve") == 0) cfg->fan_mode = FAN_MODE_CURVE;
@@ -618,7 +625,7 @@ static int max_cores_cpu(void)
     return value;
 }
 
-static void apply_cores(int target, int *applied)
+static int apply_cores(int target, int *applied)
 {
     int maxc = max_cores_cpu();
     if (maxc <= 0) {
@@ -626,23 +633,70 @@ static void apply_cores(int target, int *applied)
     }
     if (target < 1) target = 1;
     if (target > maxc) target = maxc;
-    if (*applied == target) {
-        return;
+
+    /*
+     * Всегда сверяемся с фактическим числом активных ядер, а не только с
+     * кэшированным appliedCores: после выхода из сна macOS снова включает все
+     * ядра, и прежняя ранняя проверка «*applied == target» не давала вернуть
+     * выбранное пользователем значение.
+     */
+    if (current_active_cores() == target) {
+        *applied = target;
+        return 0;
     }
-    if (current_active_cores() != target) {
-        char num[16];
-        snprintf(num, sizeof(num), "%d", target);
-        char *argv[] = { (char *)CORECTL_PATH, "set", num, "--json", NULL };
-        int rc = run_cmd_quiet(argv);
-        if (rc != 0) {
-            fprintf(stderr, "yadrad: corectl set %d failed (%d)\n", target, rc);
-            return; /* оставляем applied прежним, чтобы повторить при следующей записи */
-        }
+
+    char num[16];
+    snprintf(num, sizeof(num), "%d", target);
+    char *argv[] = { (char *)CORECTL_PATH, "set", num, "--json", NULL };
+    int rc = run_cmd_quiet(argv);
+    if (rc != 0) {
+        fprintf(stderr, "yadrad: corectl set %d failed (%d)\n", target, rc);
+        *applied = -1; /* повторим попытку при следующей проверке/записи */
+        return -1;
+    }
+    int now = current_active_cores();
+    if (now > 0 && now != target) {
+        fprintf(stderr, "yadrad: corectl set %d: фактически активно %d\n", target, now);
+        *applied = -1;
+        return -1;
     }
     *applied = target;
+    return 0;
 }
 
 /* Текущий режим графики из pmset (последняя строка gpuswitch — раздел AC Power). */
+/* 1 — Turbo Boost включён, 0 — выключен (kext загружен), -1 — неизвестно. */
+static int current_turbo_enabled(void)
+{
+    FILE *f = popen("/usr/sbin/kextstat -l 2>/dev/null | /usr/bin/grep -q " KEXT_BUNDLE_ID, "r");
+    if (!f) {
+        return -1;
+    }
+    int status = pclose(f);
+    if (WIFEXITED(status)) {
+        return WEXITSTATUS(status) == 0 ? 0 : 1;
+    }
+    return -1;
+}
+
+static int apply_turbo(int enabled, int *applied)
+{
+    int cur = current_turbo_enabled();
+    if (cur == enabled) {
+        *applied = enabled;
+        return 0;
+    }
+    char *argv[] = { (char *)TURBOTL_PATH, enabled ? "on" : "off", "--json", NULL };
+    int rc = run_cmd_quiet(argv);
+    if (rc != 0) {
+        fprintf(stderr, "yadrad: turboctl %s failed (%d)\n", enabled ? "on" : "off", rc);
+        *applied = -1;
+        return -1;
+    }
+    *applied = enabled;
+    return 0;
+}
+
 static int current_gpu_mode(void)
 {
     int fds[2];
@@ -847,6 +901,14 @@ int main(int argc, char **argv)
     int signaledReady = 0;
     int appliedCores = -1;
     int appliedGpu = -1;
+    int appliedTurbo = -1;
+    /*
+     * Число ядер, которое демон должен поддерживать в течение текущей сессии
+     * (после явного выбора пользователем или восстановления при старте).
+     * -1 — не удерживать (например, после перезагрузки с выключенным restore).
+     */
+    int heldCores = -1;
+    double nextCoreCheck = 0;
 
     while (!g_stop) {
         if (g_smc == 0) {
@@ -873,12 +935,18 @@ int main(int argc, char **argv)
                         appliedCores = current_active_cores();
                         if (appliedCores < 1) {
                             appliedCores = -1;
+                        } else if (cfg.has_cores && appliedCores == cfg.cores) {
+                            /* Демон перезапущен в середине сессии (например, при
+                             * обновлении помощника): сохраняем выбранное число
+                             * ядер, чтобы вернуть его после выхода из сна. */
+                            heldCores = cfg.cores;
                         }
                         int gm = current_gpu_mode();
                         if (gm < 0) {
                             gm = cfg.has_gpu ? cfg.gpu_mode : -1;
                         }
                         appliedGpu = gm;
+                        appliedTurbo = current_turbo_enabled();
                         g_fan_mode = FAN_MODE_AUTO;
                         g_fan_control_failed = 0;
                         g_next_fan_tick = 0;
@@ -898,7 +966,11 @@ int main(int argc, char **argv)
                         apply_gpu_mode(cfg.gpu_mode, &appliedGpu);
                     }
                     if (cfg.has_cores) {
+                        heldCores = cfg.cores;
                         apply_cores(cfg.cores, &appliedCores);
+                    }
+                    if (cfg.has_turbo) {
+                        apply_turbo(cfg.turbo_enabled, &appliedTurbo);
                     }
                     apply_fan_config(&cfg);
                 }
@@ -916,7 +988,11 @@ int main(int argc, char **argv)
                         apply_gpu_mode(cfg.gpu_mode, &appliedGpu);
                     }
                     if (cfg.has_cores) {
+                        heldCores = cfg.cores;
                         apply_cores(cfg.cores, &appliedCores);
+                    }
+                    if (cfg.has_turbo) {
+                        apply_turbo(cfg.turbo_enabled, &appliedTurbo);
                     }
                     apply_fan_config(&cfg);
                 } else {
@@ -925,12 +1001,18 @@ int main(int argc, char **argv)
                      * пользователя. Применяем то, что расходится с фактически
                      * применённым состоянием (значения могли совпасть с уже
                      * записанными в файл, важен сам факт новой ревизии).
+                     * Ядра применяем всегда: apply_cores сам сверяется с
+                     * фактическим состоянием (важно после сна/пробуждения).
                      */
                     if (cfg.has_gpu && cfg.gpu_mode != appliedGpu) {
                         apply_gpu_mode(cfg.gpu_mode, &appliedGpu);
                     }
-                    if (cfg.has_cores && cfg.cores != appliedCores) {
+                    if (cfg.has_cores) {
+                        heldCores = cfg.cores;
                         apply_cores(cfg.cores, &appliedCores);
+                    }
+                    if (cfg.has_turbo) {
+                        apply_turbo(cfg.turbo_enabled, &appliedTurbo);
                     }
                     if (!fan_runtime_matches(&cfg)) {
                         apply_fan_config(&cfg);
@@ -941,6 +1023,21 @@ int main(int argc, char **argv)
                 prev = strdup(curRaw);
                 if (!prev) {
                     prev = calloc(1, 1);
+                }
+            }
+        }
+
+        /*
+         * После выхода из сна macOS снова включает все ядра. Если пользователь
+         * в этой сессии уже выбрал число ядер, возвращаем его автоматически.
+         * Проверка дешёвая (sysctl), поэтому раз в секунду.
+         */
+        if (heldCores > 0) {
+            double now = monotonic_now();
+            if (now >= nextCoreCheck) {
+                nextCoreCheck = now + 1.0;
+                if (current_active_cores() != heldCores) {
+                    apply_cores(heldCores, &appliedCores);
                 }
             }
         }

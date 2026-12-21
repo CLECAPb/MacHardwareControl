@@ -281,7 +281,7 @@ final class FanModel: ObservableObject {
     /// Кривые, сохранённые помощником в state.conf, имеют приоритет:
     /// они переживают переустановку/очистку UserDefaults.
     private func syncCurvesFromDaemonIfNeeded() {
-        guard LaunchManager.shared.accessMode == .helper, LaunchManager.shared.helperInstalled else { return }
+        guard LaunchManager.shared.accessMode == .helper, LaunchManager.shared.helperUsable else { return }
         let state = YadraStateStore.shared.read()
         guard !state.fanCurves.isEmpty else { return }
         var changed = false
@@ -339,7 +339,7 @@ final class FanModel: ObservableObject {
     func enableAuto() {
         guard !isBusy, status != nil, mode != .auto else { return }
         if LaunchManager.shared.accessMode == .helper {
-            if LaunchManager.shared.helperInstalled {
+            if LaunchManager.shared.helperUsable {
                 mode = .auto
                 appliedCurveSignature = nil
                 mismatchCount = 0
@@ -366,7 +366,7 @@ final class FanModel: ObservableObject {
     func enableMax() {
         guard canEnableMax else { return }
         if LaunchManager.shared.accessMode == .helper {
-            if LaunchManager.shared.helperInstalled {
+            if LaunchManager.shared.helperUsable {
                 applyViaDaemon(mode: .max, signature: nil)
             } else {
                 requestHelperThen { [weak self] in
@@ -389,7 +389,7 @@ final class FanModel: ObservableObject {
         }
         let signature = tokens.joined(separator: " ")
         if LaunchManager.shared.accessMode == .helper {
-            if LaunchManager.shared.helperInstalled {
+            if LaunchManager.shared.helperUsable {
                 applyViaDaemon(mode: .curve, signature: signature)
             } else {
                 requestHelperThen { [weak self] in
@@ -632,7 +632,7 @@ final class FanModel: ObservableObject {
     /// после перезагрузки с выключенным восстановлением настройки не применяются,
     /// поэтому ориентируемся на то, действительно ли вентиляторы в принудительном режиме.
     private func syncModeFromActualStatus(_ st: GpuStatus) {
-        let usesHelper = LaunchManager.shared.accessMode == .helper && LaunchManager.shared.helperInstalled
+        let usesHelper = LaunchManager.shared.accessMode == .helper && LaunchManager.shared.helperUsable
         guard usesHelper else {
             // Режим пароля: режим задаётся действиями пользователя и живёт,
             // пока открыта временная root-сессия fanctl.
@@ -680,20 +680,6 @@ final class FanModel: ObservableObject {
     }
 
     nonisolated private static func runProcess(path: String, args: [String]) -> (Int32, String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-        do {
-            try process.run()
-        } catch {
-            return (-1, "")
-        }
-        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+        ToolRunner.run(path: path, args: args, timeout: 8)
     }
 }

@@ -71,7 +71,15 @@ final class CoreModel: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                // После пробуждения помощник возвращает выбранное число ядер
+                // в течение первой секунды — обновляем интерфейс несколько раз.
                 self?.refresh(initial: false)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                    Task { @MainActor in self?.refresh(initial: false) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+                    Task { @MainActor in self?.refresh(initial: false) }
+                }
             }
         }
     }
@@ -143,7 +151,7 @@ final class CoreModel: ObservableObject {
         // Режим «Дать доступ программе»: фоновый помощник применяет число
         // ядер без запроса пароля (через state.conf).
         if LaunchManager.shared.accessMode == .helper {
-            if LaunchManager.shared.helperInstalled {
+            if LaunchManager.shared.helperUsable {
                 applyViaDaemon(desired)
                 return
             }
@@ -307,20 +315,6 @@ final class CoreModel: ObservableObject {
     // MARK: - Helper process
 
     nonisolated private static func runProcess(path: String, args: [String]) -> (Int32, String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-        do {
-            try process.run()
-        } catch {
-            return (-1, "")
-        }
-        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+        ToolRunner.run(path: path, args: args, timeout: 6)
     }
 }

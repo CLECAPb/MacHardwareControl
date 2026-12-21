@@ -74,6 +74,7 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
     case bothTemps
     case fanRPM
     case cores
+    case turbo
     case iconOnly
 
     var id: String { rawValue }
@@ -85,6 +86,7 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
         case .bothTemps: return L("Температуры CPU и GPU", "CPU & GPU temperatures")
         case .fanRPM: return L("Обороты вентиляторов", "Fan speed")
         case .cores: return L("Количество ядер", "Core count")
+        case .turbo: return L("Turbo Boost (вкл/выкл)", "Turbo Boost (on/off)")
         case .iconOnly: return L("Только значок", "Icon only")
         }
     }
@@ -96,6 +98,7 @@ enum MenuBarDisplay: String, CaseIterable, Identifiable {
         case .bothTemps: return "thermometer.medium"
         case .fanRPM: return "fanblades"
         case .cores: return "cpu"
+        case .turbo: return "bolt.fill"
         case .iconOnly: return "fanblades"
         }
     }
@@ -397,10 +400,26 @@ enum StatusIcon {
             return thermometerImage()
         case .fanRPM:
             return fanImage()
+        case .turbo:
+            return boltImage()
         case .iconOnly:
             let img = (NSImage(named: "AppIcon") ?? NSImage(named: NSImage.applicationIconName)) ?? chipImage(gpu: false)
             img.size = NSSize(width: 18, height: 18)
             return img
+        }
+    }
+
+    static func boltImage() -> NSImage {
+        drawTemplate(size: NSSize(width: 15, height: 16)) { _ in
+            let p = NSBezierPath()
+            p.move(to: NSPoint(x: 9.4, y: 15.2))
+            p.line(to: NSPoint(x: 2.6, y: 8.4))
+            p.line(to: NSPoint(x: 7.0, y: 8.4))
+            p.line(to: NSPoint(x: 5.2, y: 0.8))
+            p.line(to: NSPoint(x: 12.6, y: 9.3))
+            p.line(to: NSPoint(x: 8.2, y: 9.3))
+            p.close()
+            p.fill()
         }
     }
 

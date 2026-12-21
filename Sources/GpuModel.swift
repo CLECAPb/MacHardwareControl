@@ -311,7 +311,7 @@ final class GpuModel: ObservableObject {
 
         // Режим «Дать доступ программе»: режим применяется через помощника без пароля.
         if LaunchManager.shared.accessMode == .helper {
-            if LaunchManager.shared.helperInstalled {
+            if LaunchManager.shared.helperUsable {
                 applyViaDaemon(mode)
                 return
             }
@@ -490,21 +490,7 @@ final class GpuModel: ObservableObject {
     // MARK: Helpers
 
     nonisolated private static func runProcess(path: String, args: [String]) -> (Int32, String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: path)
-        process.arguments = args
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = errPipe
-        do {
-            try process.run()
-        } catch {
-            return (-1, "")
-        }
-        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+        ToolRunner.run(path: path, args: args, timeout: 8)
     }
 }
 

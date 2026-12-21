@@ -8,6 +8,18 @@
 		<data>
 		kJQtbDaBKBGeueYq9MRFzCLLtkQ=
 		</data>
+		<key>Resources/DisableTurboBoost.64bits.kext/Contents/Info.plist</key>
+		<data>
+		4NYuzHwuRbEHbhxx50CpFLoz5SY=
+		</data>
+		<key>Resources/DisableTurboBoost.64bits.kext/Contents/Info.plist~</key>
+		<data>
+		130nvsZi2O8sO5I2xdteRhgDmZE=
+		</data>
+		<key>Resources/DisableTurboBoost.64bits.kext/Contents/MacOS/DisableTurboBoost</key>
+		<data>
+		ak8+ZqTvn/xfKN7gbwqUnBdC7w8=
+		</data>
 		<key>Resources/GitHubMark.png</key>
 		<data>
 		MjuZQw3UJGBK5XoZqR8lN24gl1k=
@@ -24,13 +36,17 @@
 		<data>
 		k/AM9EQAUT5FMBldTlPUNPWnUIw=
 		</data>
+		<key>Resources/turboctl</key>
+		<data>
+		dwWSyl3RJJycgxw3Xlt7TOa42lg=
+		</data>
 		<key>Resources/yadrad</key>
 		<data>
-		0shbHCL8wK9PAUTsXDjhP5gRdk4=
+		tEpCbBJTws7kjwYhNomASKRB0js=
 		</data>
 		<key>Resources/yadrasetup</key>
 		<data>
-		Kstw12bsaoQTLEksFlrhYKTRzks=
+		ZXOolB0ZY8gSdEcUkCML1kUQ50M=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -40,6 +56,27 @@
 			<key>hash2</key>
 			<data>
 			r0i3NpPTctjMVWFpvWr5F/hYjteW16tv/SwncLame8I=
+			</data>
+		</dict>
+		<key>Resources/DisableTurboBoost.64bits.kext/Contents/Info.plist</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			HeIb+lUh8yBV9rkaVlUqoGLkErpRf5loqb0gdswe7ig=
+			</data>
+		</dict>
+		<key>Resources/DisableTurboBoost.64bits.kext/Contents/Info.plist~</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			qKrJGaR/t0M5rAk2YWHvuQzCLboJJtI0E70OxhX//wY=
+			</data>
+		</dict>
+		<key>Resources/DisableTurboBoost.64bits.kext/Contents/MacOS/DisableTurboBoost</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			+B8APM1YJxIqQcOb3beOT//zfYRximR9vV/DxqkvmHw=
 			</data>
 		</dict>
 		<key>Resources/GitHubMark.png</key>
@@ -70,18 +107,25 @@
 			M+uaf0VsW5ptRWrLhbk3O9EeiGyKGstXEMkJHQG7J6U=
 			</data>
 		</dict>
+		<key>Resources/turboctl</key>
+		<dict>
+			<key>hash2</key>
+			<data>
+			+8taYblTEXmUMhr4/sjs0mvigkamwa8B3x87fYqSyQk=
+			</data>
+		</dict>
 		<key>Resources/yadrad</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			ZsuCf2urtExV3htRBisOgoZZwaW5HVJ/LagQcIAJtUo=
+			6ExGuIjpcZKsilDn7wuNVhB2kYuhC3wPQ1YXTLxm41c=
 			</data>
 		</dict>
 		<key>Resources/yadrasetup</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			vFzEnn2/lsQkrANX5O5TGPVvWQ3Y7FDfGjFGb83lBvM=
+			WvsfjEoF0q129QieLCySs8IbQG3jiqc8Py7HmZz+kc8=
 			</data>
 		</dict>
 	</dict>

@@ -143,6 +143,7 @@ final class CorePaneController: NSViewController {
     let model: CoreModel
     private var cancellables = Set<AnyCancellable>()
     private var lastSignature = ""
+    private var turboAutomationController: TurboAutomationWindowController?
 
     init(model: CoreModel) {
         self.model = model
@@ -171,16 +172,30 @@ final class CorePaneController: NSViewController {
                 DispatchQueue.main.async { self?.reloadIfNeeded() }
             }
             .store(in: &cancellables)
+        TurboModel.shared.objectWillChange
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.reloadIfNeeded() }
+            }
+            .store(in: &cancellables)
+        LaunchManager.shared.objectWillChange
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.reloadIfNeeded() }
+            }
+            .store(in: &cancellables)
         reloadIfNeeded()
     }
 
     private func reloadIfNeeded() {
         let st = model.status
         let lang = LanguageManager.shared.isEnglish ? "en" : "ru"
+        let t = TurboModel.shared
         let sig = [
             "\(st?.supported ?? false)", "\(st?.max_cores ?? 0)", "\(st?.active_cores ?? 0)",
             "\(st?.active_threads ?? 0)", "\(st?.threads_per_core ?? 0)", "\(model.targetCores)",
             "\(model.isBusy)", "\(model.isApplied)", "\(model.canReset)", "\(model.canApply)", lang,
+            t.statusTitle, "\(t.isEnabledForUI)", "\(t.isBusy)", "\(t.isToggleEnabled)",
+            t.speedAndTempText, t.automationSummary, t.forcedOffText ?? "-",
+            "\(LaunchManager.shared.accessMode.rawValue)", "\(LaunchManager.shared.helperUsable)",
         ].joined(separator: "|")
         if sig == lastSignature { return }
         lastSignature = sig
@@ -332,7 +347,92 @@ final class CorePaneController: NSViewController {
             footer.bottomAnchor.constraint(equalTo: footWrap.bottomAnchor),
         ])
         outer.addArrangedSubview(footWrap)
-        outer.setCustomSpacing(0, after: footWrap)
+        outer.setCustomSpacing(6, after: footWrap)
+
+        // Секция Turbo Boost
+        let turbo = TurboModel.shared
+        let turboHeader = makeLabel("Turbo Boost", font: UITheme.font(15, .semibold))
+        let turboHeaderWrap = NSView()
+        turboHeaderWrap.translatesAutoresizingMaskIntoConstraints = false
+        turboHeaderWrap.addSubview(turboHeader)
+        NSLayoutConstraint.activate([
+            turboHeader.leadingAnchor.constraint(equalTo: turboHeaderWrap.leadingAnchor, constant: 8),
+            turboHeader.topAnchor.constraint(equalTo: turboHeaderWrap.topAnchor, constant: 2),
+            turboHeader.bottomAnchor.constraint(equalTo: turboHeaderWrap.bottomAnchor, constant: -2),
+        ])
+        outer.addArrangedSubview(turboHeaderWrap)
+        outer.setCustomSpacing(6, after: turboHeaderWrap)
+
+        let turboCard = CardView()
+        turboCard.translatesAutoresizingMaskIntoConstraints = false
+        outer.addArrangedSubview(turboCard)
+        let turboStack = makeStack(.vertical, spacing: 0)
+        pinToEdges(turboStack, in: turboCard)
+
+        let turboRow = makeStack(.horizontal, spacing: 10, alignment: .centerY)
+        let turboIcon = NSImageView()
+        turboIcon.translatesAutoresizingMaskIntoConstraints = false
+        if #available(macOS 11.0, *) {
+            turboIcon.image = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Turbo Boost")
+            turboIcon.contentTintColor = turbo.isEnabledForUI ? .systemOrange : UITheme.secondaryText
+            turboIcon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+        } else {
+            turboIcon.image = StatusIcon.boltImage()
+            turboIcon.contentTintColor = turbo.isEnabledForUI ? .systemOrange : UITheme.secondaryText
+        }
+        NSLayoutConstraint.activate([
+            turboIcon.widthAnchor.constraint(equalToConstant: 24),
+            turboIcon.heightAnchor.constraint(equalToConstant: 24),
+        ])
+        let turboText = makeStack(.vertical, spacing: 1, alignment: .leading)
+        let turboTitleRow = makeStack(.horizontal, spacing: 6, alignment: .centerY)
+        turboTitleRow.addArrangedSubview(makeLabel("Turbo Boost", font: UITheme.font(13.5, .medium)))
+        turboTitleRow.addArrangedSubview(makeLabel(turbo.statusTitle, font: UITheme.font(11.5, .medium),
+                                                   color: turbo.isEnabledForUI ? .systemOrange : UITheme.secondaryText))
+        turboTitleRow.addArrangedSubview(makeSpacer())
+        let turboSubtitle = makeLabel(turbo.speedAndTempText, font: UITheme.font(11), color: UITheme.secondaryText)
+        turboSubtitle.lineBreakMode = .byTruncatingTail
+        turboSubtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        turboText.addArrangedSubview(turboTitleRow)
+        turboText.addArrangedSubview(turboSubtitle)
+        turboRow.addArrangedSubview(turboIcon)
+        turboRow.addArrangedSubview(turboText)
+        let turboSwitch = NSSwitch()
+        turboSwitch.state = turbo.isEnabledForUI ? .on : .off
+        turboSwitch.target = self
+        turboSwitch.action = #selector(turboSwitchChanged(_:))
+        turboSwitch.isEnabled = turbo.isToggleEnabled
+        turboSwitch.translatesAutoresizingMaskIntoConstraints = false
+        turboRow.addArrangedSubview(turboSwitch)
+        turboStack.addArrangedSubview(wrapRow(turboRow, h: 14, v: 8))
+
+        if let forced = turbo.forcedOffText {
+            let forcedLabel = makeLabel(forced, font: UITheme.font(11), color: .systemOrange, wraps: true)
+            forcedLabel.translatesAutoresizingMaskIntoConstraints = false
+            let wrap = NSView()
+            wrap.translatesAutoresizingMaskIntoConstraints = false
+            wrap.addSubview(forcedLabel)
+            NSLayoutConstraint.activate([
+                forcedLabel.leadingAnchor.constraint(equalTo: wrap.leadingAnchor, constant: 14),
+                forcedLabel.trailingAnchor.constraint(equalTo: wrap.trailingAnchor, constant: -14),
+                forcedLabel.topAnchor.constraint(equalTo: wrap.topAnchor),
+                forcedLabel.bottomAnchor.constraint(equalTo: wrap.bottomAnchor, constant: -6),
+            ])
+            turboStack.addArrangedSubview(wrap)
+        }
+
+        turboStack.addArrangedSubview(makeSeparatorLine())
+        let autoRow = makeStack(.horizontal, spacing: 8, alignment: .centerY)
+        let autoLabel = makeLabel(turbo.automationSummary, font: UITheme.font(11), color: UITheme.secondaryText)
+        autoLabel.lineBreakMode = .byTruncatingTail
+        autoLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        autoRow.addArrangedSubview(autoLabel)
+        autoRow.addArrangedSubview(makeSpacer())
+        let autoButton = makeBorderedButton(L("Автоматизация…", "Automation…"),
+                                            target: self, action: #selector(turboAutomationTapped))
+        autoButton.controlSize = .small
+        autoRow.addArrangedSubview(autoButton)
+        turboStack.addArrangedSubview(wrapRow(autoRow, h: 12, v: 7))
 
         let spacer = makeSpacer()
         outer.addArrangedSubview(spacer)
@@ -393,4 +493,17 @@ final class CorePaneController: NSViewController {
 
     @objc private func resetTapped() { model.resetAll() }
     @objc private func applyTapped() { model.apply() }
+
+    @objc private func turboSwitchChanged(_ sender: NSSwitch) {
+        TurboModel.shared.userSetEnabled(sender.state == .on)
+    }
+
+    @objc private func turboAutomationTapped() {
+        if turboAutomationController == nil {
+            turboAutomationController = TurboAutomationWindowController()
+        }
+        turboAutomationController?.showWindow(nil)
+        turboAutomationController?.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
 }

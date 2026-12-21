@@ -1,16 +1,51 @@
 import Foundation
 import CoreGraphics
+import Darwin
+
+/// Запуск встроенных утилит с тайм-аутом: после выхода Mac из сна дочерний
+/// процесс не должен навсегда блокировать обновление интерфейса.
+enum ToolRunner {
+    nonisolated static func run(path: String, args: [String], timeout: TimeInterval = 8) -> (Int32, String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = args
+        let outPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = FileHandle.nullDevice
+
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        do {
+            try process.run()
+        } catch {
+            return (-1, "")
+        }
+        if done.wait(timeout: .now() + timeout) == .timedOut {
+            process.terminate()
+            if done.wait(timeout: .now() + 1.0) == .timedOut {
+                kill(process.processIdentifier, SIGKILL)
+                _ = done.wait(timeout: .now() + 1.0)
+            }
+        }
+        let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+        let status: Int32 = process.isRunning ? -1 : process.terminationStatus
+        return (status, String(data: data, encoding: .utf8) ?? "")
+    }
+}
 
 /// Размеры окна: у каждого раздела своя высота, чтобы не оставалось пустых полей.
 enum AppLayout {
     static let windowWidth: CGFloat = 560
+
+    /// Высота секции Turbo Boost вкладки «Процессор».
+    static let turboSectionHeight: CGFloat = 112
 
     /// Высота содержимого вкладки «Ядра»: базовые 2 ряда плиток (до 8 ядер),
     /// каждый дополнительный/недостающий ряд меняет высоту на 72 pt.
     static func coreContentHeight(maxCores: Int) -> CGFloat {
         let cores = max(maxCores, 1)
         let rows = (cores + 3) / 4
-        return 395 + CGFloat(rows - 2) * 72
+        return 395 + turboSectionHeight + CGFloat(rows - 2) * 72
     }
 
     /// Вкладка «Графика» (2 видеокарты, 2 ряда показателей, режим графики).
@@ -51,6 +86,41 @@ enum PrivilegedRunner {
         try data.write(to: dst, options: [.atomic])
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dst.path)
         return dst.path
+    }
+
+    /// Копирует каталог (например, .kext) во временный каталог пользователя.
+    nonisolated static func stageDirectory(named name: String, from sourcePath: String) throws -> String {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("yadra-\(getuid())", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
+        let dst = dir.appendingPathComponent(name)
+        if fm.fileExists(atPath: dst.path) {
+            try fm.removeItem(at: dst)
+        }
+        try copyTree(from: URL(fileURLWithPath: sourcePath), to: dst)
+        return dst.path
+    }
+
+    nonisolated private static func copyTree(from src: URL, to dst: URL) throws {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else {
+            throw PrivilegedSessionError(message: L("Не найден компонент ", "Missing component ") + src.lastPathComponent)
+        }
+        if isDir.boolValue {
+            try fm.createDirectory(at: dst, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+            let children = try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil)
+            for child in children {
+                try copyTree(from: child, to: dst.appendingPathComponent(child.lastPathComponent))
+            }
+        } else {
+            let data = try Data(contentsOf: src)
+            try data.write(to: dst, options: [.atomic])
+            let attrs = try? fm.attributesOfItem(atPath: src.path)
+            let perms = (attrs?[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
+            try fm.setAttributes([.posixPermissions: perms], ofItemAtPath: dst.path)
+        }
     }
 
     /// Запускает toolPath от root через системный диалог пароля администратора.

@@ -149,6 +149,7 @@ struct RootView: View {
             coreModel.start()
             gpuModel.start()
             fanModel.start()
+            TurboModel.shared.start(fanModel: fanModel)
         }
     }
 
@@ -193,6 +194,7 @@ struct MenuBarLabel: View {
     @ObservedObject var coreModel: CoreModel
     @ObservedObject var gpuModel: GpuModel
     @ObservedObject private var language = LanguageManager.shared
+    @ObservedObject private var turbo = TurboModel.shared
     private let profile = HardwareProfile.shared
     @AppStorage(menuBarDisplayDefaultsKey) private var displayRaw = MenuBarDisplay.cpuTemp.rawValue
 
@@ -218,6 +220,7 @@ struct MenuBarLabel: View {
             fanModel.start()
             coreModel.start()
             gpuModel.start()
+            TurboModel.shared.start(fanModel: fanModel)
         }
     }
 
@@ -239,6 +242,8 @@ struct MenuBarLabel: View {
         case .cores:
             guard let st = coreModel.status else { return nil }
             return coresText(st.active_cores)
+        case .turbo:
+            return turbo.menuBarText
         case .iconOnly:
             return nil
         }
@@ -252,6 +257,7 @@ struct MenuBarView: View {
     @ObservedObject var fanModel: FanModel
     @ObservedObject private var launchManager = LaunchManager.shared
     @ObservedObject private var language = LanguageManager.shared
+    @ObservedObject private var turbo = TurboModel.shared
     private let profile = HardwareProfile.shared
 
     @Environment(\.openWindow) private var openWindow
@@ -276,13 +282,14 @@ struct MenuBarView: View {
 
     private var combinedAlert: Binding<AlertInfo?> {
         Binding(
-            get: { coreModel.alertInfo ?? gpuModel.alertInfo ?? fanModel.alertInfo ?? launchManager.alertInfo },
+            get: { coreModel.alertInfo ?? gpuModel.alertInfo ?? fanModel.alertInfo ?? launchManager.alertInfo ?? turbo.alertInfo },
             set: { newValue in
                 if newValue == nil {
                     coreModel.alertInfo = nil
                     gpuModel.alertInfo = nil
                     fanModel.alertInfo = nil
                     launchManager.alertInfo = nil
+                    turbo.alertInfo = nil
                 }
             }
         )
@@ -365,6 +372,34 @@ struct MenuBarView: View {
                         Text(L("Управление ядрами недоступно", "Core control is unavailable"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
+                    }
+
+                    if turbo.supported {
+                        HStack(spacing: 6) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(turbo.isEnabledForUI ? Color.orange : Color.secondary)
+                            Text("Turbo Boost")
+                                .font(.footnote.weight(.medium))
+                            Text(turbo.statusTitle)
+                                .font(.footnote)
+                                .foregroundStyle(turbo.isEnabledForUI ? Color.orange : Color.secondary)
+                            Spacer(minLength: 8)
+                            if turbo.isBusy {
+                                ProgressView()
+                                    .controlSize(.small)
+                            }
+                            Toggle("", isOn: Binding(
+                                get: { turbo.isEnabledForUI },
+                                set: { turbo.userSetEnabled($0) }
+                            ))
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.small)
+                            .disabled(!turbo.isToggleEnabled)
+                            .accessibilityLabel(Text("Turbo Boost"))
+                        }
+                        .help(turbo.speedAndTempText)
                     }
                 }
 

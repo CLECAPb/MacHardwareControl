@@ -38,6 +38,7 @@ final class PopoverViewController: NSViewController {
         for pub in [coreModel.objectWillChange.eraseToAnyPublisher(),
                     gpuModel.objectWillChange.eraseToAnyPublisher(),
                     fanModel.objectWillChange.eraseToAnyPublisher(),
+                    TurboModel.shared.objectWillChange.eraseToAnyPublisher(),
                     launchManager.objectWillChange.eraseToAnyPublisher(),
                     LanguageManager.shared.objectWillChange.eraseToAnyPublisher()] {
             pub.sink { [weak self] _ in
@@ -64,6 +65,9 @@ final class PopoverViewController: NSViewController {
             "\(gpuModel.modeSupported)", "\(gm?.battery ?? -1)/\(gm?.ac ?? -1)", "\(gpuModel.isBusy)",
             "\(fanModel.status != nil)", fanModel.mode.rawValue, "\(fanModel.isBusy)",
             "\(fanModel.fans.isEmpty)", "\(launchManager.isBusy)", currentDisplayRaw(), lang,
+            TurboModel.shared.statusTitle, "\(TurboModel.shared.isEnabledForUI)",
+            "\(TurboModel.shared.isBusy)", "\(TurboModel.shared.isToggleEnabled)",
+            "\(TurboModel.shared.supported)",
         ].joined(separator: "|")
         if !force && sig == lastSignature { return }
         lastSignature = sig
@@ -162,6 +166,27 @@ final class PopoverViewController: NSViewController {
                 stack.addArrangedSubview(makeLabel(L("Управление ядрами недоступно", "Core control is unavailable"),
                                                    font: UITheme.font(11), color: UITheme.secondaryText))
             }
+            let turbo = TurboModel.shared
+            if turbo.supported {
+                let turboRow = makeStack(.horizontal, spacing: 6, alignment: .centerY)
+                turboRow.addArrangedSubview(makeLabel("Turbo Boost", font: UITheme.font(11.5, .medium)))
+                turboRow.addArrangedSubview(makeLabel(turbo.statusTitle, font: UITheme.font(11),
+                                                      color: turbo.isEnabledForUI ? .systemOrange : UITheme.secondaryText))
+                turboRow.addArrangedSubview(makeSpacer())
+                if turbo.isBusy {
+                    let p = makeProgressIndicator()
+                    p.startAnimation(nil)
+                    turboRow.addArrangedSubview(p)
+                }
+                let sw = NSSwitch()
+                sw.state = turbo.isEnabledForUI ? .on : .off
+                sw.target = self
+                sw.action = #selector(turboSwitchChanged(_:))
+                sw.isEnabled = turbo.isToggleEnabled
+                sw.toolTip = turbo.speedAndTempText
+                turboRow.addArrangedSubview(sw)
+                stack.addArrangedSubview(turboRow)
+            }
             stack.addArrangedSubview(divider())
         }
 
@@ -249,6 +274,10 @@ final class PopoverViewController: NSViewController {
 
     func prepareToShow() {
         refresh(force: true)
+    }
+
+    @objc private func turboSwitchChanged(_ sender: NSSwitch) {
+        TurboModel.shared.userSetEnabled(sender.state == .on)
     }
 
     @objc private func menuBarDisplayChanged(_ sender: NSPopUpButton) {

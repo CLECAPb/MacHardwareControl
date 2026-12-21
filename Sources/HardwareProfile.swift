@@ -97,6 +97,7 @@ final class HardwareProfile {
         var displays: [MenuBarDisplay] = [.cpuTemp, .gpuTemp, .bothTemps]
         if fanTabVisible { displays.append(.fanRPM) }
         if coreTabVisible { displays.append(.cores) }
+        if !appleSilicon { displays.append(.turbo) }
         displays.append(.iconOnly)
         availableMenuBarDisplays = displays
     }

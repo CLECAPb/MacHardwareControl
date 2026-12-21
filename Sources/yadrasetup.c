@@ -29,6 +29,16 @@ extern char **environ;
 #define YADRAD_PATH HELPER_DIR "/yadrad"
 #define CORECTL_PATH HELPER_DIR "/corectl"
 #define YADRASETUP_PATH HELPER_DIR "/yadrasetup"
+#define TURBOTL_PATH HELPER_DIR "/turboctl"
+#define KEXT_DIR HELPER_DIR "/DisableTurboBoost.64bits.kext"
+#define VERSION_PATH HELPER_DIR "/version"
+/* Должна совпадать с LaunchManager.bundledHelperVersion в приложении. */
+#define HELPER_VERSION "2"
+#define KEXT_BUNDLE_ID "com.rugarciap.DisableTurboBoost"
+#define RM_PATH "/bin/rm"
+#define CP_PATH "/bin/cp"
+#define KEXTUNLOAD_PATH "/sbin/kextunload"
+#define KMUTIL_PATH "/usr/bin/kmutil"
 #define DAEMON_LABEL "local.yadra.helper"
 #define DAEMON_PLIST "/Library/LaunchDaemons/local.yadra.helper.plist"
 #define LAUNCHCTL "/bin/launchctl"
@@ -206,14 +216,39 @@ static int write_daemon_plist(const char *supportDir)
     return 0;
 }
 
+static int write_version_file(void)
+{
+    int fd = open(VERSION_PATH, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) {
+        return -1;
+    }
+    const char *text = HELPER_VERSION "\n";
+    size_t len = strlen(text);
+    ssize_t n = write(fd, text, len);
+    close(fd);
+    if (n != (ssize_t)len) {
+        unlink(VERSION_PATH);
+        return -1;
+    }
+    if (chmod(VERSION_PATH, 0644) != 0 || chown(VERSION_PATH, 0, 0) != 0) {
+        unlink(VERSION_PATH);
+        return -1;
+    }
+    return 0;
+}
+
 static int cmd_install(const char *stagedDir, const char *supportDir)
 {
     char srcYadrad[1024];
     char srcCorectl[1024];
     char srcSetup[1024];
+    char srcTurboctl[1024];
+    char srcKext[1024];
     snprintf(srcYadrad, sizeof(srcYadrad), "%s/yadrad", stagedDir);
     snprintf(srcCorectl, sizeof(srcCorectl), "%s/corectl", stagedDir);
     snprintf(srcSetup, sizeof(srcSetup), "%s/yadrasetup", stagedDir);
+    snprintf(srcTurboctl, sizeof(srcTurboctl), "%s/turboctl", stagedDir);
+    snprintf(srcKext, sizeof(srcKext), "%s/DisableTurboBoost.64bits.kext", stagedDir);
 
     if (access(srcYadrad, R_OK) != 0 || access(srcCorectl, R_OK) != 0) {
         return fail_json("Во временной папке нет компонентов yadrad/corectl");
@@ -221,10 +256,21 @@ static int cmd_install(const char *stagedDir, const char *supportDir)
     if (access(srcSetup, R_OK) != 0) {
         return fail_json("Во временной папке нет установщика yadrasetup");
     }
+    if (access(srcTurboctl, R_OK) != 0 || access(srcKext, R_OK) != 0) {
+        return fail_json("Во временной папке нет компонентов Turbo Boost");
+    }
     struct stat st;
     if (stat(supportDir, &st) != 0 || !S_ISDIR(st.st_mode)) {
         return fail_json("Папка состояния приложения не найдена");
     }
+
+    /*
+     * Сначала останавливаем старый демон: при обновлении поверх работающего
+     * yadrad нельзя перезаписать исполняемый файл (ETXTBSY).
+     */
+    char *bootout[] = { LAUNCHCTL, "bootout", "system/" DAEMON_LABEL, NULL };
+    (void)run_cmd(bootout);
+    usleep(250 * 1000);
 
     if (mkdir(HELPER_DIR, 0755) != 0 && errno != EEXIST) {
         return fail_json("Не удалось создать /Library/PrivilegedHelperTools/yadra");
@@ -244,13 +290,25 @@ static int cmd_install(const char *stagedDir, const char *supportDir)
     if (copy_file(srcSetup, YADRASETUP_PATH, 0755) != 0) {
         return fail_json("Не удалось установить yadrasetup");
     }
+    if (copy_file(srcTurboctl, TURBOTL_PATH, 0755) != 0) {
+        return fail_json("Не удалось установить turboctl");
+    }
+    {
+        char *rmKext[] = { (char *)RM_PATH, "-rf", (char *)KEXT_DIR, NULL };
+        (void)run_cmd(rmKext);
+        char *cpKext[] = { (char *)CP_PATH, "-R", srcKext, (char *)KEXT_DIR, NULL };
+        if (run_cmd(cpKext) != 0) {
+            return fail_json("Не удалось установить расширение Turbo Boost");
+        }
+        char *chownKext[] = { "/usr/sbin/chown", "-R", "root:wheel", (char *)KEXT_DIR, NULL };
+        (void)run_cmd(chownKext);
+    }
+    if (write_version_file() != 0) {
+        return fail_json("Не удалось записать версию помощника");
+    }
     if (write_daemon_plist(supportDir) != 0) {
         return fail_json("Не удалось записать LaunchDaemon plist");
     }
-
-    char *bootout[] = { LAUNCHCTL, "bootout", "system/" DAEMON_LABEL, NULL };
-    (void)run_cmd(bootout);
-    usleep(250 * 1000);
 
     char *enable[] = { LAUNCHCTL, "enable", "system/" DAEMON_LABEL, NULL };
     (void)run_cmd(enable);
@@ -294,12 +352,21 @@ static int cmd_uninstall(void)
     (void)run_cmd(bootout);
     usleep(400 * 1000); /* даём yadrad вернуть вентиляторы в авторежим */
 
+    /* Возвращаем штатный Turbo Boost: выгружаем расширение, если оно активно. */
+    {
+        char *unload[] = { (char *)KEXTUNLOAD_PATH, "-b", (char *)KEXT_BUNDLE_ID, NULL };
+        if (run_cmd(unload) != 0) {
+            char *km[] = { (char *)KMUTIL_PATH, "unload", "-b", (char *)KEXT_BUNDLE_ID, NULL };
+            (void)run_cmd(km);
+        }
+    }
+
     unlink(DAEMON_PLIST);
-    unlink(YADRAD_PATH);
-    unlink(CORECTL_PATH);
-    unlink(YADRASETUP_PATH);
+    {
+        char *rmHelper[] = { (char *)RM_PATH, "-rf", (char *)HELPER_DIR, NULL };
+        (void)run_cmd(rmHelper);
+    }
     unlink(READY_PATH);
-    rmdir(HELPER_DIR);
 
     fputs("{\"ok\":true}\n", stdout);
     return 0;

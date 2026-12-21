@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             gpuModel.start()
         }
         fanModel.start()
+        TurboModel.shared.start(fanModel: fanModel)
 
         setupStatusItem()
         observeChanges()
@@ -146,6 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .cores:
             guard let st = coreModel.status else { return nil }
             return coresText(st.active_cores)
+        case .turbo:
+            return TurboModel.shared.menuBarText
         case .iconOnly:
             return nil
         }
@@ -169,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fanModel.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             coreModel.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             gpuModel.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            TurboModel.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             LanguageManager.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ]
         for pub in pubs {
@@ -197,6 +201,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let info else { return }
             DispatchQueue.main.async {
                 self?.showAlert(info) { self?.fanModel.alertInfo = nil }
+            }
+        }.store(in: &cancellables)
+        TurboModel.shared.$alertInfo.sink { [weak self] info in
+            guard let info else { return }
+            DispatchQueue.main.async {
+                self?.showAlert(info) { TurboModel.shared.alertInfo = nil }
             }
         }.store(in: &cancellables)
         launchManager.$alertInfo.sink { [weak self] info in
