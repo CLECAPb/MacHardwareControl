@@ -150,6 +150,7 @@ struct RootView: View {
             gpuModel.start()
             fanModel.start()
             TurboModel.shared.start(fanModel: fanModel)
+            CPUFrequencyMonitor.shared.start()
         }
     }
 
@@ -221,6 +222,7 @@ struct MenuBarLabel: View {
             coreModel.start()
             gpuModel.start()
             TurboModel.shared.start(fanModel: fanModel)
+            CPUFrequencyMonitor.shared.start()
         }
     }
 
@@ -258,6 +260,7 @@ struct MenuBarView: View {
     @ObservedObject private var launchManager = LaunchManager.shared
     @ObservedObject private var language = LanguageManager.shared
     @ObservedObject private var turbo = TurboModel.shared
+    @ObservedObject private var cpuFreq = CPUFrequencyMonitor.shared
     private let profile = HardwareProfile.shared
 
     @Environment(\.openWindow) private var openWindow
@@ -323,6 +326,12 @@ struct MenuBarView: View {
                     Text(fanModel.cpuTempText)
                         .font(.title2.weight(.semibold))
                         .monospacedDigit()
+                    if let freq = cpuFreq.shortText {
+                        Text(freq)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 1) {

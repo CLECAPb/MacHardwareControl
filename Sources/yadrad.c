@@ -40,8 +40,15 @@ extern char **environ;
 
 #define MAX_FANS              12
 #define MAX_POINTS            8
-#define CURVE_INTERVAL        1.2
+/* Шаг плавного регулирования оборотов, сек. */
+#define CURVE_INTERVAL        0.5
 #define SAFETY_TEMP_C         95.0
+/* Сглаживание температуры и плавное изменение оборотов: */
+#define FAN_TEMP_ALPHA          0.25   /* доля нового значения за тик (0.5 с) */
+#define FAN_TARGET_DEADBAND_RPM 80.0   /* не реагируем на мелкие колебания цели */
+#define FAN_RAMP_UP_RPM_S       200.0  /* плавный набор оборотов, об/мин в секунду */
+#define FAN_RAMP_DOWN_RPM_S     100.0  /* плавное снижение оборотов */
+#define FAN_RAMP_FAST_UP_RPM_S  900.0  /* ускоренный набор для «Максимум» и 95 °C */
 #define CORECTL_PATH          "/Library/PrivilegedHelperTools/yadra/corectl"
 #define TURBOTL_PATH          "/Library/PrivilegedHelperTools/yadra/turboctl"
 #define KEXT_BUNDLE_ID        "com.rugarciap.DisableTurboBoost"
@@ -363,11 +370,79 @@ static int fan_set_forced(const fan_t *f, double rpm)
     return 0;
 }
 
+/* Состояние плавного регулятора вентиляторов. */
+typedef struct {
+    int active;
+    double temp;
+    double desired[MAX_FANS];
+    double output[MAX_FANS];
+    int have_desired[MAX_FANS];
+} fan_ramp_state_t;
+
+static fan_ramp_state_t g_ramp;
+
+static void fan_ramp_reset(void)
+{
+    memset(&g_ramp, 0, sizeof(g_ramp));
+}
+
+static double fan_smooth_temp(double raw)
+{
+    if (!g_ramp.active) {
+        g_ramp.temp = raw;
+        g_ramp.active = 1;
+    } else {
+        g_ramp.temp += (raw - g_ramp.temp) * FAN_TEMP_ALPHA;
+    }
+    return g_ramp.temp;
+}
+
+/*
+ * Плавно двигает обороты вентилятора к цели. Цель из кривой обновляется с
+ * небольшим «мёртвым зазором», чтобы шум температуры не вызывал постоянные
+ * скачки, а сами обороты меняются с ограничением скорости (об/мин в секунду).
+ */
+static double fan_ramp_rpm(int slot, const fan_t *f, double computed,
+                           int fast_mode, double dt, int safety)
+{
+    if (slot < 0 || slot >= MAX_FANS) {
+        return clamp_d(computed, f->min_rpm, f->max_rpm);
+    }
+    if (dt < 0.05 || dt > 3.0) {
+        dt = CURVE_INTERVAL;
+    }
+    double target = clamp_d(computed, f->min_rpm, f->max_rpm);
+    if (!g_ramp.have_desired[slot]) {
+        g_ramp.desired[slot] = target;
+        g_ramp.have_desired[slot] = 1;
+        double cur = 0, mn = 0, mx = 0, tg = 0;
+        if (read_fan_info(f->index, &cur, &mn, &mx, &tg) != 0 || cur <= 0) {
+            cur = f->cur_rpm > 0 ? f->cur_rpm : target;
+        }
+        g_ramp.output[slot] = clamp_d(cur, f->min_rpm, f->max_rpm);
+    } else if (fabs(target - g_ramp.desired[slot]) >= FAN_TARGET_DEADBAND_RPM ||
+               ((safety || fast_mode) && target > g_ramp.desired[slot])) {
+        g_ramp.desired[slot] = target;
+    }
+
+    double goal = g_ramp.desired[slot];
+    double up = (safety || fast_mode) ? FAN_RAMP_FAST_UP_RPM_S : FAN_RAMP_UP_RPM_S;
+    double delta = goal - g_ramp.output[slot];
+    if (delta > 0) {
+        g_ramp.output[slot] += fmin(delta, up * dt);
+    } else if (delta < 0) {
+        g_ramp.output[slot] -= fmin(-delta, FAN_RAMP_DOWN_RPM_S * dt);
+    }
+    g_ramp.output[slot] = clamp_d(g_ramp.output[slot], f->min_rpm, f->max_rpm);
+    return g_ramp.output[slot];
+}
+
 static void restore_auto_all(void)
 {
     for (int i = 0; i < g_fan_count; i++) {
         (void)fan_set_auto(&g_fans[i]);
     }
+    fan_ramp_reset();
 }
 
 static int read_control_temp(double *out)
@@ -778,9 +853,12 @@ static int g_curve_present[MAX_FANS];
 static curve_t g_curves[MAX_FANS];
 static int g_fan_control_failed = 0;
 static double g_next_fan_tick = 0;
+static double g_last_fan_tick = 0;
 
 static void apply_fan_config(const state_cfg_t *cfg)
 {
+    fan_ramp_reset();
+    g_last_fan_tick = 0;
     g_fan_mode = cfg->fan_mode;
     memset(g_curve_present, 0, sizeof(g_curve_present));
     memset(g_curves, 0, sizeof(g_curves));
@@ -1044,22 +1122,33 @@ int main(int argc, char **argv)
 
         if (g_fan_count > 0 && g_fan_mode != FAN_MODE_AUTO && !g_fan_control_failed &&
             monotonic_now() >= g_next_fan_tick) {
-            double temp = 0;
-            if (read_control_temp(&temp) != 0) {
-                temp = 100.0; /* fail-safe: максимум */
+            double now = monotonic_now();
+            double dt = (g_last_fan_tick > 0) ? (now - g_last_fan_tick) : CURVE_INTERVAL;
+            if (dt < 0.05) dt = CURVE_INTERVAL;
+            if (dt > 3.0) dt = 3.0;
+            double raw_temp = 0;
+            if (read_control_temp(&raw_temp) != 0) {
+                raw_temp = 100.0; /* fail-safe: максимум */
             }
+            double temp = fan_smooth_temp(raw_temp);
+            int safety = raw_temp >= SAFETY_TEMP_C;
+            int fast_mode = (g_fan_mode == FAN_MODE_MAX) || safety;
             int ok = 1;
             for (int i = 0; i < g_fan_count; i++) {
                 fan_t *f = &g_fans[i];
-                double target;
+                double computed;
                 if (g_fan_mode == FAN_MODE_MAX) {
-                    target = f->max_rpm;
+                    computed = f->max_rpm;
                 } else if (g_curve_present[f->index] && g_curves[f->index].n >= 2) {
-                    target = eval_curve(&g_curves[f->index], f, temp);
+                    computed = eval_curve(&g_curves[f->index], f, temp);
                 } else {
-                    target = f->max_rpm;
+                    computed = f->max_rpm;
                 }
-                if (fan_set_forced(f, target) != 0) {
+                if (safety) {
+                    computed = f->max_rpm;
+                }
+                double rpm = fan_ramp_rpm(i, f, computed, fast_mode, dt, safety);
+                if (fan_set_forced(f, rpm) != 0) {
                     ok = 0;
                     break;
                 }
@@ -1069,7 +1158,8 @@ int main(int argc, char **argv)
                 g_fan_control_failed = 1;
                 fprintf(stderr, "yadrad: не удалось применить обороты — авторежим до изменения настроек\n");
             }
-            g_next_fan_tick = monotonic_now() + CURVE_INTERVAL;
+            g_last_fan_tick = now;
+            g_next_fan_tick = now + CURVE_INTERVAL;
         }
 
         if (!signaledReady) {

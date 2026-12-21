@@ -39,6 +39,7 @@ final class PopoverViewController: NSViewController {
                     gpuModel.objectWillChange.eraseToAnyPublisher(),
                     fanModel.objectWillChange.eraseToAnyPublisher(),
                     TurboModel.shared.objectWillChange.eraseToAnyPublisher(),
+                    CPUFrequencyMonitor.shared.objectWillChange.eraseToAnyPublisher(),
                     launchManager.objectWillChange.eraseToAnyPublisher(),
                     LanguageManager.shared.objectWillChange.eraseToAnyPublisher()] {
             pub.sink { [weak self] _ in
@@ -67,7 +68,7 @@ final class PopoverViewController: NSViewController {
             "\(fanModel.fans.isEmpty)", "\(launchManager.isBusy)", currentDisplayRaw(), lang,
             TurboModel.shared.statusTitle, "\(TurboModel.shared.isEnabledForUI)",
             "\(TurboModel.shared.isBusy)", "\(TurboModel.shared.isToggleEnabled)",
-            "\(TurboModel.shared.supported)",
+            "\(TurboModel.shared.supported)", CPUFrequencyMonitor.shared.shortText ?? "-",
         ].joined(separator: "|")
         if !force && sig == lastSignature { return }
         lastSignature = sig
@@ -135,6 +136,9 @@ final class PopoverViewController: NSViewController {
         let cpuCol = makeStack(.vertical, spacing: 1, alignment: .leading)
         cpuCol.addArrangedSubview(makeLabel("CPU", font: UITheme.font(11, .medium), color: UITheme.secondaryText))
         cpuCol.addArrangedSubview(makeLabel(fanModel.cpuTempText, font: UITheme.monoFont(20, .semibold)))
+        if let freq = CPUFrequencyMonitor.shared.shortText {
+            cpuCol.addArrangedSubview(makeLabel(freq, font: UITheme.monoFont(11), color: UITheme.secondaryText))
+        }
         let gpuCol = makeStack(.vertical, spacing: 1, alignment: .trailing)
         gpuCol.addArrangedSubview(makeLabel("GPU", font: UITheme.font(11, .medium), color: UITheme.secondaryText))
         gpuCol.addArrangedSubview(makeLabel(fanModel.gpuTempText, font: UITheme.monoFont(20, .semibold), alignment: .right))

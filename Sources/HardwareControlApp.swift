@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         fanModel.start()
         TurboModel.shared.start(fanModel: fanModel)
+        CPUFrequencyMonitor.shared.start()
 
         setupStatusItem()
         observeChanges()

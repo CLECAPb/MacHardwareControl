@@ -33,7 +33,7 @@ extern char **environ;
 #define KEXT_DIR HELPER_DIR "/DisableTurboBoost.64bits.kext"
 #define VERSION_PATH HELPER_DIR "/version"
 /* Должна совпадать с LaunchManager.bundledHelperVersion в приложении. */
-#define HELPER_VERSION "2"
+#define HELPER_VERSION "3"
 #define KEXT_BUNDLE_ID "com.rugarciap.DisableTurboBoost"
 #define RM_PATH "/bin/rm"
 #define CP_PATH "/bin/cp"

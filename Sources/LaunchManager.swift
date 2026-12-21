@@ -207,7 +207,7 @@ final class LaunchManager: ObservableObject {
     static let accessModeDefaultsKey = "accessModeV2"
     static let previousAccessModeDefaultsKey = "accessModeV1"
     /// Версия установленного фонового помощника (файл /Library/PrivilegedHelperTools/yadra/version).
-    static let bundledHelperVersion = "2"
+    static let bundledHelperVersion = "3"
     private static let helperVersionPath = "/Library/PrivilegedHelperTools/yadra/version"
 
     static var helperInstallPrompt: String {

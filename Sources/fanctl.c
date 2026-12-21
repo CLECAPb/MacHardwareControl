@@ -46,8 +46,15 @@
 
 #define MAX_FANS      12
 #define MAX_POINTS    8
-#define CURVE_INTERVAL 1.2
+/* Шаг плавного регулирования оборотов, сек. */
+#define CURVE_INTERVAL 0.5
 #define SAFETY_TEMP_C  95.0
+/* Сглаживание температуры и плавное изменение оборотов: */
+#define FAN_TEMP_ALPHA          0.25   /* доля нового значения за тик (0.5 с) */
+#define FAN_TARGET_DEADBAND_RPM 80.0   /* не реагируем на мелкие колебания цели */
+#define FAN_RAMP_UP_RPM_S       200.0  /* плавный набор оборотов, об/мин в секунду */
+#define FAN_RAMP_DOWN_RPM_S     100.0  /* плавное снижение оборотов */
+#define FAN_RAMP_FAST_UP_RPM_S  900.0  /* ускоренный набор для «Максимум» и 95 °C */
 
 /* ------------------------------------------------------------------ */
 /* AppleSMC                                                           */
@@ -377,11 +384,79 @@ static int fan_set_forced(const fan_t *f, double rpm)
     return 0;
 }
 
+/* Состояние плавного регулятора вентиляторов. */
+typedef struct {
+    int active;
+    double temp;
+    double desired[MAX_FANS];
+    double output[MAX_FANS];
+    int have_desired[MAX_FANS];
+} fan_ramp_state_t;
+
+static fan_ramp_state_t g_ramp;
+
+static void fan_ramp_reset(void)
+{
+    memset(&g_ramp, 0, sizeof(g_ramp));
+}
+
+static double fan_smooth_temp(double raw)
+{
+    if (!g_ramp.active) {
+        g_ramp.temp = raw;
+        g_ramp.active = 1;
+    } else {
+        g_ramp.temp += (raw - g_ramp.temp) * FAN_TEMP_ALPHA;
+    }
+    return g_ramp.temp;
+}
+
+/*
+ * Плавно двигает обороты вентилятора к цели. Цель из кривой обновляется с
+ * небольшим «мёртвым зазором», чтобы шум температуры не вызывал постоянные
+ * скачки, а сами обороты меняются с ограничением скорости (об/мин в секунду).
+ */
+static double fan_ramp_rpm(int slot, const fan_t *f, double computed,
+                           int fast_mode, double dt, int safety)
+{
+    if (slot < 0 || slot >= MAX_FANS) {
+        return clamp_d(computed, f->min_rpm, f->max_rpm);
+    }
+    if (dt < 0.05 || dt > 3.0) {
+        dt = CURVE_INTERVAL;
+    }
+    double target = clamp_d(computed, f->min_rpm, f->max_rpm);
+    if (!g_ramp.have_desired[slot]) {
+        g_ramp.desired[slot] = target;
+        g_ramp.have_desired[slot] = 1;
+        double cur = 0, mn = 0, mx = 0, tg = 0;
+        if (read_fan_info(f->index, &cur, &mn, &mx, &tg) != 0 || cur <= 0) {
+            cur = f->cur_rpm > 0 ? f->cur_rpm : target;
+        }
+        g_ramp.output[slot] = clamp_d(cur, f->min_rpm, f->max_rpm);
+    } else if (fabs(target - g_ramp.desired[slot]) >= FAN_TARGET_DEADBAND_RPM ||
+               ((safety || fast_mode) && target > g_ramp.desired[slot])) {
+        g_ramp.desired[slot] = target;
+    }
+
+    double goal = g_ramp.desired[slot];
+    double up = (safety || fast_mode) ? FAN_RAMP_FAST_UP_RPM_S : FAN_RAMP_UP_RPM_S;
+    double delta = goal - g_ramp.output[slot];
+    if (delta > 0) {
+        g_ramp.output[slot] += fmin(delta, up * dt);
+    } else if (delta < 0) {
+        g_ramp.output[slot] -= fmin(-delta, FAN_RAMP_DOWN_RPM_S * dt);
+    }
+    g_ramp.output[slot] = clamp_d(g_ramp.output[slot], f->min_rpm, f->max_rpm);
+    return g_ramp.output[slot];
+}
+
 static void restore_auto_all(void)
 {
     for (int i = 0; i < g_fan_count; i++) {
         (void)fan_set_auto(&g_fans[i]);
     }
+    fan_ramp_reset();
 }
 
 static int read_control_temp(double *out)
@@ -512,24 +587,38 @@ static int write_line(const char *line)
 
 static int g_mode = MODE_AUTO;
 static double g_next_tick = 0;
+static double g_last_tick = 0;
 
 static int apply_current_mode(double *out_temp)
 {
-    double temp = 0;
-    int have_temp = (read_control_temp(&temp) == 0);
+    double raw_temp = 0;
+    int have_temp = (read_control_temp(&raw_temp) == 0);
     if (!have_temp) {
-        temp = 100.0; /* fail-safe: максимум */
+        raw_temp = 100.0; /* fail-safe: максимум */
     }
     if (out_temp) {
-        *out_temp = temp;
+        *out_temp = raw_temp;
     }
+    double temp = fan_smooth_temp(raw_temp);
+    int safety = raw_temp >= SAFETY_TEMP_C;
+    int fast_mode = (g_mode == MODE_MAX) || safety;
+    double now = monotonic_now();
+    double dt = (g_last_tick > 0) ? (now - g_last_tick) : CURVE_INTERVAL;
+    if (dt < 0.05) dt = CURVE_INTERVAL;
+    if (dt > 3.0) dt = 3.0;
+
     for (int i = 0; i < g_fan_count; i++) {
         fan_t *f = &g_fans[i];
-        double target = (g_mode == MODE_MAX) ? f->max_rpm : eval_curve(&g_curves[i], f, temp);
-        if (fan_set_forced(f, target) != 0) {
+        double computed = (g_mode == MODE_MAX) ? f->max_rpm : eval_curve(&g_curves[i], f, temp);
+        if (safety) {
+            computed = f->max_rpm;
+        }
+        double rpm = fan_ramp_rpm(i, f, computed, fast_mode, dt, safety);
+        if (fan_set_forced(f, rpm) != 0) {
             return -1;
         }
     }
+    g_last_tick = now;
     return 0;
 }
 
@@ -549,24 +638,22 @@ static void handle_command(char *line)
     if (strcmp(line, "AUTO") == 0) {
         restore_auto_all();
         g_mode = MODE_AUTO;
+        g_last_tick = 0;
+        g_next_tick = 0;
         write_line("OK AUTO\n");
         return;
     }
     if (strcmp(line, "MAX") == 0) {
-        int ok = 1;
-        for (int i = 0; i < g_fan_count; i++) {
-            if (fan_set_forced(&g_fans[i], g_fans[i].max_rpm) != 0) {
-                ok = 0;
-                break;
-            }
-        }
-        if (!ok) {
+        g_mode = MODE_MAX;
+        fan_ramp_reset();
+        g_last_tick = 0;
+        if (apply_current_mode(NULL) != 0) {
             restore_auto_all();
             g_mode = MODE_AUTO;
+            g_last_tick = 0;
             write_line("ERR не удалось установить максимальные обороты\n");
             return;
         }
-        g_mode = MODE_MAX;
         g_next_tick = monotonic_now() + CURVE_INTERVAL;
         write_line("OK MAX\n");
         return;
@@ -593,9 +680,12 @@ static void handle_command(char *line)
             g_curves[i] = parsed[i];
         }
         g_mode = MODE_CURVE;
+        fan_ramp_reset();
+        g_last_tick = 0;
         if (apply_current_mode(NULL) != 0) {
             restore_auto_all();
             g_mode = MODE_AUTO;
+            g_last_tick = 0;
             write_line("ERR не удалось применить кривую\n");
             return;
         }
@@ -674,6 +764,7 @@ static int cmd_serve(void)
             if (apply_current_mode(NULL) != 0) {
                 restore_auto_all();
                 g_mode = MODE_AUTO;
+                g_last_tick = 0;
                 if (write_line("ERR не удалось обновить обороты вентиляторов\n") != 0) {
                     eof = 1;
                 }

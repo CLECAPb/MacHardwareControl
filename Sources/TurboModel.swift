@@ -221,6 +221,14 @@ final class TurboModel: NSObject, ObservableObject {
         return enabled ? L("Включён", "On") : L("Отключён", "Off")
     }
 
+    var summaryStateText: String {
+        guard let st = status else { return "…" }
+        if !st.supported { return L("Недоступно", "Unavailable") }
+        guard st.known, let enabled = st.turbo_enabled else { return "—" }
+        if isForcedOff { return L("Выкл (авто)", "Off (auto)") }
+        return enabled ? L("Включён", "On") : L("Отключён", "Off")
+    }
+
     var menuBarText: String? {
         guard let st = status else { return nil }
         if !st.supported { return L("Turbo —", "Turbo —") }
@@ -236,9 +244,6 @@ final class TurboModel: NSObject, ObservableObject {
         }
         var parts: [String] = [L("База \(baseFrequencyText)", "Base \(baseFrequencyText)"),
                                L("Turbo до \(maxFrequencyText)", "Turbo up to \(maxFrequencyText)")]
-        if let t = cpuTempC {
-            parts.append(String(format: L("CPU %.0f °C", "CPU %.0f °C"), t))
-        }
         if let rpm = maxFanRPM {
             parts.append("\(rpm) \(L("об/мин", "rpm"))")
         }
@@ -414,6 +419,10 @@ final class TurboModel: NSObject, ObservableObject {
 
     private func evaluateAndEnforce(force: Bool) {
         guard let st = status, st.supported else { return }
+        // Во время ручного переключения или установки помощника не вмешиваемся:
+        // иначе периодическая проверка может перезаписать state.conf до того,
+        // как демон успеет применить новое состояние.
+        guard !isBusy else { return }
         recomputeForcedReasons()
         let lm = LaunchManager.shared
         let newAutoActive = lm.accessMode == .helper && lm.helperUsable
@@ -495,22 +504,9 @@ final class TurboModel: NSObject, ObservableObject {
             if lm.helperUsable {
                 isBusy = true
                 requestViaDaemon(enabled)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { [weak self] in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.isBusy = false
-                        self.refreshStatus(initial: false)
-                        if let now = self.status?.turbo_enabled, now != enabled {
-                            self.desiredEnabled = previousDesired
-                            self.saveSetting(Keys.desired, previousDesired)
-                            self.alertInfo = AlertInfo(
-                                title: L("Не удалось изменить Turbo Boost", "Couldn’t change Turbo Boost"),
-                                message: L("Фоновый помощник не применил настройку. Проверьте раздел «Обновления» или перезапустите приложение.",
-                                           "The background helper didn’t apply the setting. Check the Updates section or relaunch the app.")
-                            )
-                        }
-                    }
-                }
+                verifyToggleApplied(expected: enabled,
+                                    previousDesired: previousDesired,
+                                    deadline: Date().addingTimeInterval(12.0))
                 return
             }
             isBusy = true
@@ -534,6 +530,42 @@ final class TurboModel: NSObject, ObservableObject {
 
         // Режим «Спрашивать пароль при каждом изменении».
         applyWithPassword(enabled, previousDesired: previousDesired)
+    }
+
+    /// Ждёт, пока фоновый помощник применит переключение (загрузка/выгрузка
+    /// kext может занимать несколько секунд). Не откатывает выбор по первому
+    /// устаревшему опросу статуса.
+    private func verifyToggleApplied(expected: Bool, previousDesired: Bool, deadline: Date) {
+        refreshStatus(initial: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if let now = self.status?.turbo_enabled, now == expected {
+                    self.isBusy = false
+                    self.lastRequestedTarget = nil
+                    self.lastError = nil
+                    self.evaluateAndEnforce(force: true)
+                    return
+                }
+                if Date() >= deadline {
+                    self.isBusy = false
+                    self.lastRequestedTarget = nil
+                    self.desiredEnabled = previousDesired
+                    self.saveSetting(Keys.desired, previousDesired)
+                    self.alertInfo = AlertInfo(
+                        title: L("Не удалось изменить Turbo Boost", "Couldn’t change Turbo Boost"),
+                        message: L("Фоновый помощник не применил настройку. Проверьте раздел «Обновления» или перезапустите приложение.",
+                                   "The background helper didn’t apply the setting. Check the Updates section or relaunch the app.")
+                    )
+                    self.refreshStatus(initial: false)
+                    self.evaluateAndEnforce(force: true)
+                    return
+                }
+                self.verifyToggleApplied(expected: expected,
+                                         previousDesired: previousDesired,
+                                         deadline: deadline)
+            }
+        }
     }
 
     private func applyWithPassword(_ enabled: Bool, previousDesired: Bool) {

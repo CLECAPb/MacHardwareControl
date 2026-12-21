@@ -144,6 +144,11 @@ final class CorePaneController: NSViewController {
     private var cancellables = Set<AnyCancellable>()
     private var lastSignature = ""
     private var turboAutomationController: TurboAutomationWindowController?
+    private weak var summaryFreqLabel: NSTextField?
+    private weak var summaryTempLabel: NSTextField?
+    private weak var summaryCoresLabel: NSTextField?
+    private weak var summaryTurboLabel: NSTextField?
+    private weak var turboSubtitleLabel: NSTextField?
 
     init(model: CoreModel) {
         self.model = model
@@ -182,6 +187,11 @@ final class CorePaneController: NSViewController {
                 DispatchQueue.main.async { self?.reloadIfNeeded() }
             }
             .store(in: &cancellables)
+        CPUFrequencyMonitor.shared.objectWillChange
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.updateLiveLabels() }
+            }
+            .store(in: &cancellables)
         reloadIfNeeded()
     }
 
@@ -194,12 +204,68 @@ final class CorePaneController: NSViewController {
             "\(st?.active_threads ?? 0)", "\(st?.threads_per_core ?? 0)", "\(model.targetCores)",
             "\(model.isBusy)", "\(model.isApplied)", "\(model.canReset)", "\(model.canApply)", lang,
             t.statusTitle, "\(t.isEnabledForUI)", "\(t.isBusy)", "\(t.isToggleEnabled)",
-            t.speedAndTempText, t.automationSummary, t.forcedOffText ?? "-",
+            t.automationSummary, t.forcedOffText ?? "-",
             "\(LaunchManager.shared.accessMode.rawValue)", "\(LaunchManager.shared.helperUsable)",
         ].joined(separator: "|")
-        if sig == lastSignature { return }
-        lastSignature = sig
-        rebuild()
+        if sig != lastSignature {
+            lastSignature = sig
+            rebuild()
+        }
+        updateLiveLabels()
+    }
+
+    private func updateLiveLabels() {
+        let turbo = TurboModel.shared
+        summaryFreqLabel?.stringValue = CPUFrequencyMonitor.shared.shortText ?? "—"
+        if let t = turbo.cpuTempC {
+            summaryTempLabel?.stringValue = String(format: "%.0f °C", t)
+        } else {
+            summaryTempLabel?.stringValue = "—"
+        }
+        if let st = model.status {
+            summaryCoresLabel?.stringValue = L("\(st.active_cores) из \(st.max_cores)",
+                                               "\(st.active_cores) of \(st.max_cores)")
+        } else {
+            summaryCoresLabel?.stringValue = "—"
+        }
+        summaryTurboLabel?.stringValue = turbo.summaryStateText
+        turboSubtitleLabel?.stringValue = turbo.speedAndTempText
+    }
+
+    private func makeSummaryMetric(icon: String, title: String, value: String,
+                                   tint: NSColor) -> (NSView, NSTextField) {
+        let col = makeStack(.vertical, spacing: 3, alignment: .centerX)
+        let titleRow = makeStack(.horizontal, spacing: 4, alignment: .centerY)
+        if #available(macOS 11.0, *) {
+            let iv = NSImageView()
+            iv.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
+            iv.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+            iv.contentTintColor = tint
+            iv.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                iv.widthAnchor.constraint(equalToConstant: 12),
+                iv.heightAnchor.constraint(equalToConstant: 12),
+            ])
+            titleRow.addArrangedSubview(iv)
+        }
+        titleRow.addArrangedSubview(makeLabel(title, font: UITheme.font(10.5, .medium),
+                                              color: UITheme.secondaryText, alignment: .center))
+        col.addArrangedSubview(titleRow)
+        let valueLabel = makeLabel(value, font: UITheme.monoFont(14, .semibold), alignment: .center)
+        col.addArrangedSubview(valueLabel)
+        return (col, valueLabel)
+    }
+
+    private func makeVerticalSeparator() -> NSView {
+        let sep = NSView()
+        sep.translatesAutoresizingMaskIntoConstraints = false
+        sep.wantsLayer = true
+        sep.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.5).cgColor
+        NSLayoutConstraint.activate([
+            sep.widthAnchor.constraint(equalToConstant: 1),
+            sep.heightAnchor.constraint(equalToConstant: 32),
+        ])
+        return sep
     }
 
     private func rebuild() {
@@ -269,6 +335,45 @@ final class CorePaneController: NSViewController {
         ])
         outer.addArrangedSubview(headerWrap)
         outer.setCustomSpacing(8, after: headerWrap)
+
+        // Сводная плитка: частота, температура, активные ядра, Turbo Boost
+        let turboState = TurboModel.shared
+        let summaryCard = CardView()
+        summaryCard.translatesAutoresizingMaskIntoConstraints = false
+        outer.addArrangedSubview(summaryCard)
+        outer.setCustomSpacing(10, after: summaryCard)
+        let summaryRow = makeStack(.horizontal, spacing: 0, alignment: .centerY)
+        summaryRow.distribution = .fill
+        let (fCol, fVal) = makeSummaryMetric(icon: "waveform.path.ecg",
+                                             title: L("Частота", "Frequency"),
+                                             value: CPUFrequencyMonitor.shared.shortText ?? "—",
+                                             tint: UITheme.accent)
+        let (tCol, tVal) = makeSummaryMetric(icon: "thermometer.medium",
+                                             title: L("Температура CPU", "CPU temperature"),
+                                             value: "—", tint: UITheme.accent)
+        let (cCol, cVal) = makeSummaryMetric(icon: "cpu",
+                                             title: L("Активные ядра", "Active cores"),
+                                             value: L("\(st.active_cores) из \(st.max_cores)",
+                                                      "\(st.active_cores) of \(st.max_cores)"),
+                                             tint: UITheme.accent)
+        let (bCol, bVal) = makeSummaryMetric(icon: "bolt.fill", title: "Turbo Boost",
+                                             value: turboState.summaryStateText,
+                                             tint: turboState.actualEnabled == true && !turboState.isForcedOff
+                                                ? .systemOrange : UITheme.secondaryText)
+        summaryFreqLabel = fVal
+        summaryTempLabel = tVal
+        summaryCoresLabel = cVal
+        summaryTurboLabel = bVal
+        let cols: [NSView] = [fCol, tCol, cCol, bCol]
+        for (i, col) in cols.enumerated() {
+            summaryRow.addArrangedSubview(col)
+            if i < cols.count - 1 {
+                col.widthAnchor.constraint(equalTo: cols[0].widthAnchor).isActive = true
+                summaryRow.addArrangedSubview(makeVerticalSeparator())
+            }
+        }
+        pinToEdges(summaryRow, in: summaryCard, insets: NSEdgeInsets(top: 8, left: 4, bottom: 8, right: 4))
+        updateLiveLabels()
 
         // Карточка ядер
         let card = CardView()
@@ -393,6 +498,7 @@ final class CorePaneController: NSViewController {
         let turboSubtitle = makeLabel(turbo.speedAndTempText, font: UITheme.font(11), color: UITheme.secondaryText)
         turboSubtitle.lineBreakMode = .byTruncatingTail
         turboSubtitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        turboSubtitleLabel = turboSubtitle
         turboText.addArrangedSubview(turboTitleRow)
         turboText.addArrangedSubview(turboSubtitle)
         turboRow.addArrangedSubview(turboIcon)

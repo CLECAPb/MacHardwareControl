@@ -156,6 +156,79 @@ struct CoreTile: View {
     }
 }
 
+// MARK: - Сводная плитка процессора
+
+@available(macOS 13.0, *)
+struct ProcessorSummaryTile: View {
+    @ObservedObject var model: CoreModel
+    @ObservedObject private var turbo = TurboModel.shared
+    @ObservedObject private var cpuFreq = CPUFrequencyMonitor.shared
+    @ObservedObject private var language = LanguageManager.shared
+
+    var body: some View {
+        HStack(spacing: 0) {
+            metric(icon: "waveform.path.ecg",
+                   title: L("Частота", "Frequency"),
+                   value: cpuFreq.ghzText ?? "—",
+                   tint: .accentColor)
+            cellDivider
+            metric(icon: "thermometer.medium",
+                   title: L("Температура CPU", "CPU temperature"),
+                   value: temperatureText,
+                   tint: .accentColor)
+            cellDivider
+            metric(icon: "cpu",
+                   title: L("Активные ядра", "Active cores"),
+                   value: activeCoresText,
+                   tint: .accentColor)
+            cellDivider
+            metric(icon: "bolt.fill",
+                   title: "Turbo Boost",
+                   value: turbo.summaryStateText,
+                   tint: turbo.actualEnabled == true && !turbo.isForcedOff ? Color.orange : Color.secondary)
+        }
+        .padding(.vertical, 6)
+    }
+
+    private var cellDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.10))
+            .frame(width: 1, height: 34)
+    }
+
+    private func metric(icon: String, title: String, value: String, tint: Color) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            Text(value)
+                .font(.callout.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 4)
+    }
+
+    private var temperatureText: String {
+        guard let t = turbo.cpuTempC else { return "—" }
+        return String(format: "%.0f °C", t)
+    }
+
+    private var activeCoresText: String {
+        guard let st = model.status else { return "—" }
+        return L("\(st.active_cores) из \(st.max_cores)", "\(st.active_cores) of \(st.max_cores)")
+    }
+}
+
 // MARK: - Главный экран
 
 @available(macOS 13.0, *)
@@ -248,6 +321,10 @@ struct ContentView: View {
         let applied = model.isApplied
 
         return Form {
+            Section {
+                ProcessorSummaryTile(model: model)
+            }
+
             Section {
                 LabeledContent {
                     Text(activeSummary(st))

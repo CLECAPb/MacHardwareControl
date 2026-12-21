@@ -59,9 +59,11 @@ clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
 clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
     -o "$BUILD/turboctl" "$SRC/turboctl.c"
 
-echo "→ Компилируем PrivilegedRunner…"
+echo "→ Компилируем PrivilegedRunner и считыватель частоты CPU…"
 clang -fobjc-arc -O2 -Wall -Wextra -Wno-deprecated-declarations -target x86_64-apple-macos10.15 \
     -c "$SRC/PrivilegedRunner.m" -o "$BUILD/PrivilegedRunner.o"
+clang -O2 -Wall -Wextra -target x86_64-apple-macos10.15 \
+    -c "$SRC/cpufreq.c" -o "$BUILD/cpufreq.o"
 
 echo "→ Компилируем приложение (AppKit)…"
 swiftc -O -swift-version 5 -parse-as-library \
@@ -70,6 +72,7 @@ swiftc -O -swift-version 5 -parse-as-library \
     -framework SwiftUI -framework AppKit -framework Foundation -framework Security -framework Metal -framework Combine -framework IOKit \
     "$SRC/Localization.swift" "$SRC/CoreModel.swift" "$SRC/PrivilegedSupport.swift" "$SRC/GpuModel.swift" \
     "$SRC/HardwareProfile.swift" "$SRC/FanModel.swift" "$SRC/LaunchManager.swift" "$SRC/TurboModel.swift" \
+    "$SRC/CPUFrequency.swift" \
     "$SRC/AppKitUI.swift" "$SRC/CorePaneController.swift" "$SRC/GpuPaneController.swift" \
     "$SRC/FanPaneController.swift" "$SRC/SettingsWindowController.swift" \
     "$SRC/TurboAutomationWindowController.swift" \
@@ -78,7 +81,7 @@ swiftc -O -swift-version 5 -parse-as-library \
     "$SRC/ContentView.swift" "$SRC/GpuView.swift" "$SRC/FanView.swift" "$SRC/TurboView.swift" \
     "$SRC/SettingsView.swift" "$SRC/ModernSwiftUIApp.swift" \
     "$SRC/HardwareControlApp.swift" \
-    "$BUILD/PrivilegedRunner.o" \
+    "$BUILD/PrivilegedRunner.o" "$BUILD/cpufreq.o" \
     -o "$BUILD/HardwareControl"
 
 echo "→ Собираем бандл $APP_NAME.app…"

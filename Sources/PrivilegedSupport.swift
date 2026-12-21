@@ -37,6 +37,9 @@ enum ToolRunner {
 enum AppLayout {
     static let windowWidth: CGFloat = 560
 
+    /// Высота сводной плитки на вкладке «Процессор».
+    static let summaryTileHeight: CGFloat = 98
+
     /// Высота секции Turbo Boost вкладки «Процессор».
     static let turboSectionHeight: CGFloat = 112
 
@@ -45,7 +48,7 @@ enum AppLayout {
     static func coreContentHeight(maxCores: Int) -> CGFloat {
         let cores = max(maxCores, 1)
         let rows = (cores + 3) / 4
-        return 395 + turboSectionHeight + CGFloat(rows - 2) * 72
+        return 395 + summaryTileHeight + turboSectionHeight + CGFloat(rows - 2) * 72
     }
 
     /// Вкладка «Графика» (2 видеокарты, 2 ряда показателей, режим графики).
